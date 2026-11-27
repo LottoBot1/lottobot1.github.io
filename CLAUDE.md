@@ -141,7 +141,7 @@ GitHub Action cron (Tue/Thu/Sat every 15 min 20:05–23:50 UTC, deploy only when
 - **Darmowy plan Supabase** usypia bazę po 7 dniach bez ruchu i ma limity. Chroni przed tym codzienny automat. Gdy automat GitHuba przestanie działać, baza zaśnie, ale healthchecks.io zaalarmuje o braku meldunków Strażnika.
 - **Alarmy Strażnika przychodzą tylko przy zmianie stanu.** healthchecks.io wysyła e-mail, gdy stan zmieni się z „OK” na „problem” i z powrotem. Nowy problem, który pojawi się, zanim stary zostanie naprawiony, nie da osobnego e-maila z healthchecks.io. Każdy nieudany przebieg da za to e-mail z GitHuba.
 - **Fałszywe alarmy w święta.** Gdy losowanie zostanie odwołane lub przesunięte, przerwa może przekroczyć 3,5 dnia.
-- **Ryzyka prawne przy zarabianiu:** znak towarowy „Lotto”, ograniczenia reklamy gier hazardowych, licencja na dane. Szczegóły są w zasadach projektu poniżej.
+- **Ryzyka prawne przy zarabianiu:** znak towarowy „Lotto”, ograniczenia reklamy gier hazardowych, licencja na dane – dane mbnet: CC0, rozwiązane 27.11.2026. Szczegóły są w zasadach projektu poniżej.
 
 ## Project rules
 
@@ -215,7 +215,7 @@ Punkty poniżej to **Etap 1–6**. Tylko tak nazywamy etapy w rozmowach, commita
       1. Rozjazd z aplikacją: powiadomienie przyjdzie, zanim strona ma wyniki (aplikacja czyta `data/*.json` ze strony), więc Zakłady pokażą jeszcze „czekam na wyniki”. Do rozwiązania razem: aplikacja przy braku wyniku dociąga najnowsze losowania z tabeli `draws` (publiczny odczyt) albo powiadomienia czekają na stronę.
       2. Dwa źródła zapisu do bazy: dziś import ze strony dopisuje tylko nowe numery (`on conflict do nothing`), więc pierwszy zapis wygrywa. Gdyby mbnet podał błąd i go poprawił, baza zostałaby z błędnymi liczbami. Potrzebne: łączenie wyłącznie po numerze losowania (nigdy po dacie – lekcja z 956 usuniętych losowań), import ze strony jako „wersja ostateczna”, który poprawia różniące się liczby i zapisuje to w dzienniku, oraz alarm Strażnika przy różnicy liczb między bazą a stroną.
       3. Poprawność danych z nieszyfrowanego `http`: ktoś po drodze mógłby podmienić treść. Dopisywać tylko losowanie o kolejnym numerze, z datą wt/czw/sob z ostatnich 2 dni i 6 różnymi liczbami 1–49; Lotto i Lotto Plus z tej samej daty.
-      4. Więcej zapytań do mbnet (z bazy i z GitHuba, bez zgody i licencji) – ryzyko blokady adresu Supabase; kilkanaście małych zapytań na noc losowania, tylko do pierwszego sukcesu.
+      4. Więcej zapytań do mbnet (z bazy i z GitHuba, licencja CC0 (patrz zapis o danych mbnet)) – ryzyko blokady adresu Supabase; kilkanaście małych zapytań na noc losowania, tylko do pierwszego sukcesu.
       5. Parsowanie tekstu w SQL jest trudniejsze do przetestowania niż w Pythonie – potrzebny test SQL na przykładowych liniach (także błędnych).
       6. Zmiana bazy i rozliczania (ranking, powiadomienia) – plan, test, zgoda właściciela, wyłącznik awaryjny.
     - Tańsze uzupełnienia – zrobione 20.11.2026: ponowienie nieudanej publikacji strony w automacie oraz import do bazy także z `raw.githubusercontent.com`. Przed decyzją o mbnet ocenić, czy te dwa zabezpieczenia wystarczają (obserwacja kilku nocy losowań).
@@ -239,7 +239,7 @@ Punkty poniżej to **Etap 1–6**. Tylko tak nazywamy etapy w rozmowach, commita
       4. ustawić v2.9.12 w `sw.js`;
       5. uruchomić testy.
   - (i) Stare i nowe pliki pomieszane w cache do 10 min po publikacji (wykryte przy v2.9.12, 25.11.2026; GitHub Pages: max-age=600) – poprawka na gałęzi `sw-bez-pamieci` jako **v2.9.13**: `sw.js` przy instalacji pobiera SHELL z `cache: 'reload'`, a pliki aplikacji z `cache: 'no-cache'`; `data/`, CDN i Supabase bez zmian. Testy: `tests/sw.test.js`. **Plan:** publikacja v2.9.13 w piątek 27.11.2026, po kontroli nocy 26/27.11, za zgodą właściciela.
-- **Etap 6** Google Play (aplikacja na Androida przez TWA) i płatności Premium (Play Billing) – dopiero gdy właściciel potwierdzi, że kwestie prawne (znak „Lotto”, reklama gier, licencja na dane) są zamknięte w osobnym projekcie.
+- **Etap 6** Google Play (aplikacja na Androida przez TWA) i płatności Premium (Play Billing) – dopiero gdy właściciel potwierdzi, że kwestie prawne (znak „Lotto”, reklama gier, licencja na dane – dane mbnet: CC0, rozwiązane 27.11.2026) są zamknięte w osobnym projekcie.
   - Przed monetyzacją: Dodać adres korespondencyjny administratora w privacy.html pkt 1 i w regulaminie §2.
   - Rozważyć dwa poziomy Premium – decyzja razem z cenami. (Kod jest gotowy: poziomy i przypisanie funkcji są w `config.js` – `tiers`, `featureTiers`. Nowy poziom wymaga też nowej wartości `profiles.plan` w bazie.)
 

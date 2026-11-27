@@ -10,7 +10,7 @@ Zasady bezpieczeństwa danych:
   * istniejące losowania nigdy nie są usuwane – nowe są DOKLEJANE (po numerze losowania),
   * jeżeli źródło nie odpowie lub zwróci śmieci, plik zostaje bez zmian.
 
-Rzadziej pytamy źródło (mbnet.com.pl, bez zgody i licencji – nie obciążamy go niepotrzebnie).
+Rzadziej pytamy źródło (mbnet.com.pl, licencja CC0 – nie obciążamy go niepotrzebnie).
 Tryb ustawia automat w zmiennej UPDATE_MODE:
   * full – zawsze pobieraj (codziennie o 12:00 UTC, ręczne uruchomienie; domyślnie przy uruchomieniu ręcznym
            z komputera) – wczyta też losowanie w nietypowy dzień (święta) i ewentualne poprawki w źródle,
