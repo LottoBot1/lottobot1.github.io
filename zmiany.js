@@ -7,6 +7,9 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.14', date: '2026-11-29', items: [
+      'Polityka prywatności: nowy punkt dla osób biorących udział w teście aplikacji w Google Play.',
+    ] },
     { v: '2.9.13', date: '2026-11-27', items: [
       'Poprawka: po aktualizacji aplikacja od razu wczytuje wszystkie nowe pliki.',
     ] },

@@ -113,7 +113,7 @@ GitHub Action cron (Tue/Thu/Sat every 15 min 20:05–23:50 UTC, deploy only when
 - **Tymczasowa infrastruktura:**
   - adres `lottobot1.github.io` zamiast własnej domeny;
   - e-maile z Gmaila (limit ok. 500 dziennie);
-  - dane z mbnet.com.pl bez oficjalnej zgody i licencji.
+  - Dane wyników z mbnet.com.pl: licencja CC0 (strona Bazy losowań), sprawdzona 22.11 i 27.11.2026; dowód: zrzut ekranu + PDF z 22.11. Sprawdzać raz na kwartał i przed Premium/reklamami.
 - **Automatyczne testy obejmują tylko logikę czasu, zegar urządzenia, bilans wydatków, systemy skrócone, reguły dostępu bez konta (`tests/dostep.test.js`) i progi alarmów Strażnika.** Reszta (synchronizacja, ranking w aplikacji, generator) jest sprawdzana ręcznie.
 - **Korekta zegara bez internetu jest przybliżona.** Gdy ktoś przestawi zegar bez internetu, aplikacja do 24 h liczy według starego pomiaru. Po połączeniu z internetem od razu mierzy na nowo.
 
