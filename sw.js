@@ -1,5 +1,5 @@
 // Service worker: aplikacja działa offline, a wyniki zawsze pobierane są najpierw z sieci.
-const VERSION = 'typer49-v2.9.14';
+const VERSION = 'typer49-v2.9.15';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'cloud.js', 'time.js', 'bilans.js', 'systemy.js', 'push.js', 'dostep.js', 'wersja.js', 'haslo.js', 'zmiany.js', 'privacy.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 
@@ -22,9 +22,10 @@ self.addEventListener('fetch', e => {
   if (url.searchParams.has('wersja')) return;   // sprawdzanie nowej wersji (wersja.js fromServer) – zawsze sieć
 
   // Biblioteka Supabase z CDN – wersja przypięta, więc najpierw cache.
+  // index.html ładuje ją z integrity (SRI) + crossorigin – kopia „opaque” (bez CORS) nie przeszłaby kontroli, więc jej nie używamy.
   if (url.href === CDN) {
-    e.respondWith(caches.match(CDN).then(r => r || fetch(e.request).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(CDN, copy)); }
+    e.respondWith(caches.match(CDN).then(r => (r && r.type !== 'opaque') ? r : fetch(e.request).then(res => {
+      if (res.ok && res.type !== 'opaque') { const copy = res.clone(); caches.open(VERSION).then(c => c.put(CDN, copy)); }
       return res;
     })));
     return;

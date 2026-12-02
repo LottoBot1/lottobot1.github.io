@@ -56,7 +56,7 @@
     <button class="tab" data-view="gen"><svg viewBox="0 0 24 24"><path d="M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a1 1 0 0 0-1.41 0L1.29 18.96a1 1 0 0 0 0 1.41l2.34 2.34a1 1 0 0 0 1.41 0L16.7 11.05a1 1 0 0 0 0-1.41l-2.33-2.35zm-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z"/></svg><span>Generator</span></button>
     <button class="tab" data-view="stats"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg><span>Statystyki</span></button>
     <button class="tab" data-view="bets"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg><span>Zakłady</span><b class="badge" id="betsBadge" hidden></b></button>
-    <button class="tab" data-view="rank"><svg viewBox="0 0 24 24"><path d="M19 5h-2V3H7v2H5a2 2 0 0 0-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7a2 2 0 0 0-2-2zM5 8V7h2v3.82A3 3 0 0 1 5 8zm14 0a3 3 0 0 1-2 2.82V7h2v1z"/></svg><span>Ranking</span></button>
+    <button class="tab" data-view="rank"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg><span>Grupy</span></button>
     <button class="tab" data-view="more"><svg viewBox="0 0 24 24"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg><span>Więcej</span></button>
   </nav>
 
@@ -200,16 +200,12 @@
       </div>
     </section>
 
-    <!-- RANKING -->
+    <!-- GRUPY (widok „rank”: nazwa zostaje dla adresu #rank i linków #join; ranking globalny wyłączony od v2.9.15) -->
     <section class="view" id="view-rank">
       <div id="rankGate"></div>
       <div id="rankBody" hidden>
         <div class="card">
-          <div class="card-head"><h2>Ranking</h2><span class="pill">🏆 beta</span></div>
-          <div class="seg small" id="rankScope">
-            <button class="seg-btn active" data-scope="global">Globalny</button>
-            <button class="seg-btn" data-scope="group">Grupa</button>
-          </div>
+          <div class="card-head"><h2>Wyniki grupy</h2><span class="pill">👥 beta</span></div>
           <select class="input" id="rankGroup" hidden></select>
           <div class="chips" id="rankPeriod" style="margin-top:10px">
             <button class="chip" data-p="week">7 dni</button>
@@ -219,15 +215,12 @@
           <div class="my-stats" id="myStats"></div>
           <div class="rank-list" id="rankList"></div>
           <p class="note-line">Wyniki są losowe i nie świadczą o umiejętnościach.</p>
-          <p class="hint">Liczą się zakłady zapisane na koncie <b>przed</b> losowaniem, przy połączeniu z internetem. Zakłady zaimportowane, dodane offline lub zmienione po zapisaniu nie liczą się do rankingu. Kolejność ustala średnia trafień na zakład.</p>
+          <p class="hint">Liczą się zakłady zapisane na koncie <b>przed</b> losowaniem, przy połączeniu z internetem. Zakłady zaimportowane, dodane offline lub zmienione po zapisaniu nie liczą się do wyników grupy. Kolejność ustala średnia trafień na zakład.</p>
         </div>
-
-        <div class="card" id="publicCard"></div>
 
         <div class="card">
           <h2>Moje grupy</h2>
           <p class="hint">Porównuj wyniki ze znajomymi: załóż grupę i wyślij im kod lub link zaproszenia.</p>
-          <p class="note-line">Wyniki są losowe i nie świadczą o umiejętnościach.</p>
           <div id="groupList"></div>
           <form class="row-gap" id="groupCreate">
             <input class="input" name="name" maxlength="40" placeholder="Nazwa nowej grupy, np. Rodzinka">
@@ -321,7 +314,6 @@
           <summary>O aplikacji i odpowiedzialna gra</summary>
           <p class="hint">⚠️ Losowania są całkowicie losowe – żadna statystyka, metoda, filtr ani system nie zwiększa szansy wygranej (6 z 49 to 1 do 13 983 816). Filtry pomagają co najwyżej unikać popularnych kombinacji, by ewentualną wygraną dzielić z mniejszą liczbą osób.</p>
           <p class="hint">🔞 Aplikacja jest przeznaczona dla osób pełnoletnich (18+). Graj odpowiedzialnie: ustal z góry kwotę na grę i nie próbuj odgrywać strat.</p>
-          <p class="hint">Typer49 to niezależne narzędzie do analizy wyników gier liczbowych 6/49. Nie jest powiązane z Totalizatorem Sportowym. Lotto i Lotto Plus są znakami towarowymi ich właściciela; ich nazwy służą tu wyłącznie do wskazania gier.</p>
           <p class="hint">Wyniki pobierane są automatycznie po każdym losowaniu (wt, czw, sob ok. 22:00). <span id="dataSource"></span></p>
           <p class="hint">Pomoc w problemach z hazardem: <a href="https://www.uzaleznieniabehawioralne.pl" target="_blank" rel="noopener">www.uzaleznieniabehawioralne.pl</a></p>
           <p class="hint"><a href="privacy.html">Zasady prywatności</a></p>
@@ -330,6 +322,7 @@
         <p class="hint" id="wipeHint" hidden>Nie masz zapisanych zakładów.</p>
       </div>
       <p class="muted app-version" id="appVersion"></p>
+      <p class="note-line app-footer" id="appFooter">Typer49 jest aplikacją niezależną, niepowiązaną z Totalizatorem Sportowym. Lotto i Lotto Plus są znakami towarowymi Totalizatora Sportowego sp. z o.o.</p>
     </section>
   </main>
 
@@ -356,7 +349,8 @@
     </div>
   </div>
   <script src="config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <!-- SRI (audyt A2): hash dokładnie tego pliku; przy zmianie wersji biblioteki policzyć na nowo i zmienić też CDN w sw.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
   <script src="cloud.js"></script>
   <script src="time.js"></script>
   <script src="bilans.js"></script>

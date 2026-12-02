@@ -7,6 +7,10 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.15', date: '2026-12-02', items: [
+      'Ranking wszystkich graczy jest wyłączony. Grupy ze znajomymi działają jak dotąd – mają teraz własną zakładkę „Grupy”.',
+      'Podpowiedź przy własnych liczbach mówi teraz o przycisku „Zapisz zakład”.',
+    ] },
     { v: '2.9.14', date: '2026-11-29', items: [
       'Polityka prywatności: nowy punkt dla osób biorących udział w teście aplikacji w Google Play.',
     ] },

@@ -149,7 +149,7 @@
 
   const GATE_TEXT = {
     bets: ['📋 Twoje zakłady', 'Zakłady zapisujemy na Twoim koncie. Dzięki temu są bezpieczne, widzisz je na telefonie i komputerze, a aplikacja sama sprawdza je po każdym losowaniu.'],
-    rank: ['🏆 Ranking i grupy', 'Ranking porównuje zakłady zapisane na kontach – pod pseudonimem, bez imienia i nazwiska. Możesz też założyć grupę ze znajomymi.'],
+    rank: ['👥 Grupy', 'W grupie porównujesz wyniki ze znajomymi – pod pseudonimem, bez imienia i nazwiska.'],
     push: ['', 'Powiadomienie mówi, że Twoje zakłady są rozliczone – dlatego potrzebne jest konto, na którym są zapisane.'],
     io: ['', 'Kopia i import dotyczą zakładów zapisanych na koncie.'],
     systems: ['', 'System skrócony to od kilku do kilkuset zakładów naraz – zapisujemy je na Twoim koncie.'],
@@ -169,7 +169,7 @@
         <ul class="gate-list">
           <li>☁️ zakłady na wszystkich Twoich urządzeniach</li>
           <li>✅ automatyczne sprawdzanie po każdym losowaniu</li>
-          <li>🏆 ranking graczy i grupy ze znajomymi</li>
+          <li>👥 grupy ze znajomymi</li>
           <li>🔔 powiadomienia po losowaniu</li>
         </ul>
         <p class="hint">Konto jest <b>darmowe</b>. Wystarczy adres e-mail i hasło. Bez konta nadal możesz korzystać ze statystyk, generatora i sprawdzania kuponu.</p>
@@ -441,7 +441,7 @@
     stat: '2 liczby najczęstsze, 2 najrzadsze w wybranym okresie i 2 losowe, z filtrami. To nie zwiększa szansy wygranej.',
     trend: 'Liczby ważone częstością z ostatnich 300 losowań (nowsze ważą więcej) i przerwą od ostatniego wystąpienia. Opisuje przeszłość, nie przewiduje wyników.',
     random: 'Czysty przypadek – matematycznie tak samo dobry jak każda inna metoda. Filtry nadal działają.',
-    manual: 'Zaznacz własne liczby i zapisz kupon, żeby aplikacja go sprawdziła po losowaniu.',
+    manual: 'Zaznacz własne liczby i kliknij „Zapisz zakład”, żeby aplikacja go sprawdziła po losowaniu.',
     system: 'System skrócony: wybierasz 7–15 liczb, a aplikacja układa z nich mniej zakładów niż system pełny, z gwarancją mniejszej wygranej, gdy część wylosowanych liczb będzie wśród Twoich.',
   };
 
@@ -699,7 +699,7 @@
       return `<div class="card guest-bets">
           <h2>📱 Zakłady z tego urządzenia</h2>
           <p>Na tym urządzeniu masz <b>${nzz}</b> bez konta. Przenieś je na swoje konto, żeby były bezpieczne i widoczne na innych urządzeniach.</p>
-          <p class="hint">${risk} Przeniesione zakłady nie liczą się do rankingu (ranking obejmuje tylko zakłady zapisane na koncie przed losowaniem).</p>
+          <p class="hint">${risk} Przeniesione zakłady nie liczą się do wyników grup (liczą się tylko zakłady zapisane na koncie przed losowaniem).</p>
           <div class="row-gap">
             <button class="btn primary" id="guestMove">Przenieś na moje konto</button>
             <button class="btn" id="guestExport">⬇️ Pobierz kopię</button>
@@ -1035,7 +1035,7 @@
         <button class="btn" id="syncNow">🔄 Synchronizuj teraz</button>
 
         <h3 style="margin-top:20px">Pseudonim</h3>
-        <p class="hint">Widoczny w rankingu graczy i w Twoich grupach. Nie podawaj imienia i nazwiska.</p>
+        <p class="hint">Widoczny w Twoich grupach. Nie podawaj imienia i nazwiska.</p>
         <form id="nickForm" class="row-gap">
           <input class="input" name="nick" maxlength="20" placeholder="np. SzczęśliwaSiódemka" value="${esc(nick)}">
           <button class="btn primary">Zapisz</button>
@@ -1106,7 +1106,6 @@
       Cloud.getProfile().then(p => {
         acct.profile = p; decoratePremium();
         if (state.view === 'account') renderAccount();
-        if (state.view === 'rank') renderPublicCard();
       }).catch(() => {});
       loadGroups().then(() => { if (state.view === 'rank') renderRank(); });
       const join = TD.pendingJoin(store.get(PENDING_JOIN, null), now().getTime());
@@ -1240,7 +1239,7 @@
   }
   const PREMIUM_FEATURES = [
     ['Wyniki, odliczanie, sprawdzanie kuponów', '✓', '✓'],
-    ['Ranking globalny i grupy znajomych', '✓', '✓'],
+    ['Grupy znajomych', '✓', '✓'],
     ['Synchronizacja między urządzeniami', '✓', '✓'],
     ['Zestawy z generatora na raz', 'do 3', 'do 10'],
     ['Aktywne (oczekujące) zakłady', 'do 10', 'bez limitu'],
@@ -1273,8 +1272,9 @@
     return false;
   }
 
-  // ------------------------------------------------------------------ ranking i grupy
-  const rk = { scope: 'global', period: 'month', group: null, groups: [], loading: false, guestLater: false };
+  // ------------------------------------------------------------------ grupy
+  // Ranking globalny wyłączony w aplikacji od v2.9.15 (bez zmian w bazie): zawsze wyniki wybranej grupy.
+  const rk = { scope: 'group', period: 'month', group: null, groups: [], loading: false, guestLater: false };
   const fmtAvg = v => Number(v || 0).toFixed(2).replace('.', ',');
 
   function setGroupMsg(t, ok = false) { const el = $('#groupMsg'); el.textContent = t || ''; el.className = 'acct-msg' + (t ? (ok ? ' ok' : ' err') : ''); }
@@ -1288,7 +1288,7 @@
   function renderGroups() {
     const sel = $('#rankGroup');
     sel.innerHTML = rk.groups.map(g => `<option value="${g.id}" ${g.id === rk.group ? 'selected' : ''}>${esc(g.name)} (${g.members})</option>`).join('');
-    sel.hidden = rk.scope !== 'group' || !rk.groups.length;
+    sel.hidden = !rk.groups.length;
     $('#groupList').innerHTML = rk.groups.length ? rk.groups.map(g => `
       <div class="group-item">
         <div><b>${esc(g.name)}</b> ${g.is_owner ? '<span class="pill">Twoja</span>' : ''}
@@ -1300,32 +1300,17 @@
       </div>`).join('') : '<p class="muted">Nie należysz jeszcze do żadnej grupy.</p>';
   }
 
-  function renderPublicCard() {
-    const p = acct.profile || {};
-    const el = $('#publicCard');
-    el.innerHTML = `
-      <h3>Widoczność w rankingu globalnym</h3>
-      ${p.nick ? '' : '<p class="hint">Aby pojawić się w rankingu, ustaw najpierw <a href="#account">pseudonim w ustawieniach konta</a>.</p>'}
-      <label class="switch-row ${p.nick ? '' : 'locked'}">
-        <input type="checkbox" id="publicToggle" ${p.public_ranking ? 'checked' : ''} ${p.nick ? '' : 'disabled'}>
-        <span class="switch"></span>
-        <span>Pokazuj mnie w rankingu jako <b>${esc(p.nick || '—')}</b></span>
-      </label>
-      <p class="hint">W rankingu widać tylko pseudonim i statystyki – nigdy Twoje liczby ani e-mail. W grupach znajomi widzą Cię zawsze.</p>`;
-  }
-
   async function renderRank() {
     const gate = $('#rankGate'), body = $('#rankBody');
     if (!hasAccount()) { body.hidden = true; gate.innerHTML = accountGate('rank'); return; }
     if (!Cloud.user) {
       body.hidden = true;
-      gate.innerHTML = `<div class="card empty"><h2>🏆 Ranking graczy</h2><p class="hint">Ranking potrzebuje połączenia z internetem. Spróbuj ponownie, gdy połączenie wróci.</p></div>`;
+      gate.innerHTML = `<div class="card empty"><h2>👥 Grupy</h2><p class="hint">Grupy potrzebują połączenia z internetem. Spróbuj ponownie, gdy połączenie wróci.</p></div>`;
       return;
     }
     gate.innerHTML = ''; body.hidden = false;
-    $$('#rankScope .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.scope === rk.scope));
+    rk.scope = 'group';
     $$('#rankPeriod .chip').forEach(c => c.classList.toggle('active', c.dataset.p === rk.period));
-    renderPublicCard();
     renderGroups();
     await loadGroups();     // odśwież listę grup przy każdym wejściu (ktoś mógł usunąć grupę)
     renderGroups();
@@ -1334,13 +1319,13 @@
 
   async function loadRanking() {
     const list = $('#rankList'), my = $('#myStats');
-    if (rk.scope === 'group' && !rk.group) {
-      list.innerHTML = '<p class="muted">Załóż grupę albo dołącz do niej kodem (niżej), aby zobaczyć ranking grupy.</p>';
+    if (!rk.group) {
+      list.innerHTML = '<p class="muted">Załóż grupę albo dołącz do niej kodem (niżej), aby zobaczyć wyniki grupy.</p>';
       my.innerHTML = ''; return;
     }
     list.innerHTML = '<p class="muted">Ładowanie…</p>';
     try {
-      const [rows, s] = await Promise.all([Cloud.ranking(rk.period, rk.scope === 'group' ? rk.group : null), Cloud.myStats(rk.period)]);
+      const [rows, s] = await Promise.all([Cloud.ranking(rk.period, rk.group), Cloud.myStats(rk.period)]);
       my.innerHTML = [
         [s.bets || 0, 'rozliczone'], [fmtAvg(s.avg_hits), 'śr. trafień'], [s.best || 0, 'najwięcej trafień'], [s.hits3 || 0, 'trafione 3+'],
       ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
@@ -1350,7 +1335,7 @@
           <div class="rank-nick">${esc(r.nick)}${r.is_me ? ' (Ty)' : ''}<small>${r.bets} zakł. · najwięcej trafień ${r.best} · 3+: ${r.hits3}×</small></div>
           <div class="rank-score">${fmtAvg(r.avg_hits)}<small>śr. traf.</small></div>
         </div>`).join('')
-        : `<p class="muted">${rk.scope === 'group' ? 'W tej grupie nie ma jeszcze rozliczonych zakładów.' : 'Ranking jest jeszcze pusty. Pojawiają się w nim osoby z co najmniej 3 rozliczonymi zakładami i włączoną widocznością.'}</p>`;
+        : '<p class="muted">W tej grupie nie ma jeszcze rozliczonych zakładów.</p>';
     } catch (e) { list.innerHTML = `<p class="acct-msg err">${esc(e.message)}</p>`; }
   }
 
@@ -1373,15 +1358,8 @@
   }
 
   function bindRank() {
-    $('#rankScope').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; rk.scope = b.dataset.scope; renderRank(); });
     $('#rankPeriod').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; rk.period = c.dataset.p; $$('#rankPeriod .chip').forEach(x => x.classList.toggle('active', x === c)); loadRanking(); });
     $('#rankGroup').addEventListener('change', e => { rk.group = e.target.value; loadRanking(); });
-    $('#publicCard').addEventListener('change', async e => {
-      if (e.target.id !== 'publicToggle') return;
-      const on = e.target.checked;
-      try { await Cloud.setPublicRanking(on); acct.profile = { ...(acct.profile || {}), public_ranking: on }; toast(on ? 'Jesteś widoczny w rankingu ✓' : 'Ukryto Cię w rankingu'); loadRanking(); }
-      catch (err) { e.target.checked = !on; toast(err.message); }
-    });
     $('#groupCreate').addEventListener('submit', async e => {
       e.preventDefault(); const name = e.target.name.value.trim(); setGroupMsg('');
       if (name.length < 3) { setGroupMsg('Nazwa grupy: min. 3 znaki.'); return; }
