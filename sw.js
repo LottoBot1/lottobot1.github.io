@@ -31,6 +31,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return;   // API Supabase itp. – zawsze sieć, bez cache
+  if (url.pathname.includes('/promo/')) return;  // grafiki promocyjne (promo/) – nie są częścią aplikacji, bez cache
 
   // Dane: najpierw sieć, w razie braku – ostatnia zapisana kopia.
   if (url.pathname.includes('/data/')) {

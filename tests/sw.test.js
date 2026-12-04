@@ -90,3 +90,13 @@ test('Supabase, pomiar zegara i sprawdzanie wersji: service worker się nie wtr�
   assert.equal((await sw.get('sw.js?wersja=1')).handled, false);
   assert.deepEqual(sw.fetches, []);
 });
+
+test('grafiki promocyjne (promo/): service worker się nie wtrąca i nic nie zapisuje', async () => {
+  const sw = load();
+  assert.equal((await sw.get('promo/gp-feature.png')).handled, false);
+  assert.equal((await sw.get('/promo/social-01-poznaj.png')).handled, false);
+  assert.deepEqual(sw.fetches, []);
+  assert.deepEqual(sw.puts, []);
+  const shell = vm.runInNewContext(/const SHELL = (\[[^\]]+\]);/.exec(SOURCE)[1]);
+  assert.ok(!shell.some(f => f.includes('promo/')));
+});
