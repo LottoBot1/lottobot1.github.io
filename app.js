@@ -953,7 +953,7 @@
     const text = (pend.length ? pend : state.bets.slice(0, 10)).map(b => b.nums.join(' ')).join('\n');
     if (!text) { toast('Brak zakładów do udostępnienia'); return; }
     try {
-      if (navigator.share) await navigator.share({ title: 'Moje zakłady Lotto', text });
+      if (navigator.share) await navigator.share({ title: 'Moje liczby – Typer49', text });
       else { await navigator.clipboard.writeText(text); toast('Skopiowano do schowka'); }
     } catch { /* anulowano */ }
   }
@@ -1273,7 +1273,7 @@
   }
 
   // ------------------------------------------------------------------ grupy
-  // Ranking globalny wyłączony w aplikacji od v2.9.15 (bez zmian w bazie): zawsze wyniki wybranej grupy.
+  // Ranking globalny wyłączony w aplikacji od v2.9.15, w bazie od 4.12.2026 (ranking(okres, null) = odmowa): zawsze wyniki wybranej grupy.
   const rk = { scope: 'group', period: 'month', group: null, groups: [], loading: false, guestLater: false };
   const fmtAvg = v => Number(v || 0).toFixed(2).replace('.', ',');
 

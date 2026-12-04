@@ -113,16 +113,12 @@ window.Cloud = (() => {
     status();
   }
   async function getProfile() {
-    const { data, error } = await sb.from('profiles').select('nick, created_at, public_ranking, plan, premium_until').eq('id', user.id).maybeSingle();
+    const { data, error } = await sb.from('profiles').select('nick, created_at, plan, premium_until').eq('id', user.id).maybeSingle();
     if (error) throw new Error(plError(error));
     return data || {};
   }
   async function setNick(nick) {
     const { error } = await sb.from('profiles').update({ nick: nick || null }).eq('id', user.id);
-    if (error) throw new Error(plError(error));
-  }
-  async function setPublicRanking(on) {
-    const { error } = await sb.from('profiles').update({ public_ranking: !!on }).eq('id', user.id);
     if (error) throw new Error(plError(error));
   }
 
@@ -237,7 +233,7 @@ window.Cloud = (() => {
   return {
     get enabled() { return enabled; },
     get user() { return user; },
-    init, signUp, signIn, signOut, resetPassword, updatePassword, deleteAccount, getProfile, setNick, setPublicRanking,
+    init, signUp, signIn, signOut, resetPassword, updatePassword, deleteAccount, getProfile, setNick,
     ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup,
     pushSave, pushDelete, pushTest, pushOffDevice,
     push, remove, flush, fullSync, pending: () => loadQ().length,

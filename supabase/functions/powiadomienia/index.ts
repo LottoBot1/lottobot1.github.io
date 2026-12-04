@@ -63,10 +63,17 @@ async function db(path: string, init: RequestInit = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// Złe lub brakujące hasło ORAZ błąd bazy przy sprawdzaniu hasła → false („Brak dostępu”, 403):
+// odpowiedź nigdy nie zawiera treści błędu (szczegóły tylko w logach funkcji).
 async function secretOk(secret: string): Promise<boolean> {
   if (secret.length < 32) return false;
-  const ok = await db("rpc/push_secret_ok", { method: "POST", body: JSON.stringify({ p_secret: secret }) });
-  return ok === true;
+  try {
+    const ok = await db("rpc/push_secret_ok", { method: "POST", body: JSON.stringify({ p_secret: secret }) });
+    return ok === true;
+  } catch (e) {
+    console.error("push_secret_ok:", String((e as Error)?.message ?? e).slice(0, 200));
+    return false;
+  }
 }
 
 // Wysyła do wszystkich adresów; martwe adresy (404/410 od dostawcy) usuwa z bazy.
