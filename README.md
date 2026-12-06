@@ -1,6 +1,6 @@
 # Typer49
 
-Aplikacja webowa (PWA) do analizy gier liczbowych 6/49 (Lotto i Lotto Plus). Działa w przeglądarce na komputerze i telefonie, można ją też zainstalować jak zwykłą aplikację. Adres: <https://lottobot1.github.io/>
+Aplikacja webowa (PWA) do analizy gier liczbowych 6/49 (Lotto i Lotto Plus). Działa w przeglądarce na komputerze i telefonie, można ją też zainstalować jak zwykłą aplikację. Adres: <https://typer49.pl/>
 
 ## Konta użytkowników
 

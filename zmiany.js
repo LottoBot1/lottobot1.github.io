@@ -7,6 +7,10 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.18', date: '2026-12-06', items: [
+      'Nowy adres aplikacji: typer49.pl.',
+      'Zaloguj się ponownie, a na telefonie zainstaluj aplikację z nowego adresu i włącz powiadomienia.',
+    ] },
     { v: '2.9.17', date: '2026-12-06', items: [
       'Wyniki grupy liczą się od losowań po Twoim dołączeniu do grupy.',
       'Poprawiona odmiana słów przy liczbach (np. „2 zakłady”, „5 trafień”).',

@@ -32,7 +32,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
-SITE = "https://lottobot1.github.io"
+SITE = "https://typer49.pl"
 WARSAW = ZoneInfo("Europe/Warsaw")
 GAME_NAMES = {"lotto": "Lotto", "lottoplus": "Lotto Plus"}
 
