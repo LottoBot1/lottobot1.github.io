@@ -387,8 +387,7 @@ a { color: var(--accent2); }
 .rank-list { display: flex; flex-direction: column; gap: 6px; }
 .rank-row { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--chip); }
 .rank-row.me { outline: 2px solid var(--accent); }
-.rank-pos { font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
-.rank-row:nth-child(1) .rank-pos { color: #fbbf24; } .rank-row:nth-child(2) .rank-pos { color: #cbd5e1; } .rank-row:nth-child(3) .rank-pos { color: #d97706; }
+.rank-pos { font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }  /* T2: wszystkie miejsca jednym neutralnym kolorem */
 .rank-nick { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank-nick small { display: block; font-weight: 500; color: var(--muted); font-size: .74rem; }
 .rank-score { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }

@@ -110,6 +110,27 @@ test('formularz „Ustaw nowe hasło” ma ukryte pole e-mail, a zmiana hasła u
   assert.ok(rule.includes('opacity: 0') && rule.includes('position: absolute') && !rule.includes('display: none'), 'ukryte bez display:none');
 });
 
+test('A7: needsReauth rozpoznaje żądanie kodu z Supabase, inne błędy nie', () => {
+  assert.equal(H.needsReauth({ code: 'reauthentication_needed', message: 'Password update requires reauthentication.' }), true);
+  assert.equal(H.needsReauth({ message: 'Password update requires reauthentication.' }), true);
+  assert.equal(H.needsReauth({ code: 'reauthentication_not_valid', message: 'Requires reauthentication' }), false);
+  assert.equal(H.needsReauth({ code: 'weak_password', message: 'Password should be at least 8 characters.' }), false);
+  assert.equal(H.needsReauth(null), false);
+  assert.equal(H.MIN_LENGTH, 8);
+});
+
+test('A7: zmiana hasła prosi o kod i wysyła hasło z nonce; formularze wymagają min. 8 znaków z informacją', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const cloud = fs.readFileSync(path.join(__dirname, '..', 'cloud.js'), 'utf8');
+  assert.match(cloud, /sb\.auth\.reauthenticate\(\)/);
+  assert.match(cloud, /updateUser\(nonce \? \{ password, nonce \} : \{ password \}\)/);
+  assert.match(app, /await Cloud\.reauthenticate\(\)/);
+  assert.match(app, /Cloud\.updatePassword\(acct\.pwCode\.pw, f\.code\.value\.trim\(\)\)/);
+  assert.match(app, /autocomplete="one-time-code"/);
+  assert.equal((app.match(/Hasło musi mieć co najmniej \$\{TH\.MIN_LENGTH\} znaków/g) || []).length, 2, 'rejestracja i zmiana hasła');
+  assert.match(app, /minlength="\$\{TH\.MIN_LENGTH\}"/);
+});
+
 test('haslo.js jest ładowany przed app.js i jest w pamięci offline', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');

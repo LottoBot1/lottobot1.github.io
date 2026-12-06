@@ -78,7 +78,17 @@
     doc.addEventListener('click', e => { const b = hit(e); if (b) { e.preventDefault(); toggle(b, doc); } });
   }
 
-  const api = { nextType, labelFor, field, usernameField, apply, toggle, hideAll, bind };
+  /** A7: minimalna długość hasła (rejestracja i zmiana hasła; ustawienie w panelu Supabase = 8). */
+  const MIN_LENGTH = 8;
+
+  /** A7: czy Supabase („Secure password change”) chce potwierdzenia zmiany hasła kodem z e-maila. */
+  //     Gdy Supabase podaje kod błędu – decyduje tylko kod (zły kod = reauthentication_not_valid, to NIE jest prośba o kod).
+  const needsReauth = e => {
+    const code = String(e?.code || '');
+    return code ? code === 'reauthentication_needed' : /password update requires reauthentication/i.test(String(e?.message || ''));
+  };
+
+  const api = { nextType, labelFor, field, usernameField, apply, toggle, hideAll, bind, MIN_LENGTH, needsReauth };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TyperHaslo = api;
 })(typeof window !== 'undefined' ? window : globalThis);

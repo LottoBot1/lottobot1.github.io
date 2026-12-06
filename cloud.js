@@ -29,10 +29,14 @@ window.Cloud = (() => {
   // Polskie komunikaty dla typowych błędów logowania
   function plError(e) {
     const m = String(e?.message || e || '');
+    const code = String(e?.code || '');
+    if (/reauthentication_not_valid/i.test(code) || /nonce.*(invalid|expired)|(invalid|expired).*nonce/i.test(m))
+      return 'Kod jest nieprawidłowy albo wygasł. Sprawdź e-mail albo wyślij nowy kod.';
+    if (/same_password/i.test(code) || /should be different/i.test(m)) return 'Nowe hasło musi być inne niż obecne.';
     if (/Invalid login credentials/i.test(m)) return 'Nieprawidłowy e-mail lub hasło.';
     if (/Email not confirmed/i.test(m)) return 'Potwierdź najpierw adres e-mail – kliknij link z wiadomości.';
     if (/already registered|already exists/i.test(m)) return 'Konto z tym adresem już istnieje. Zaloguj się.';
-    if (/Password should be|weak/i.test(m)) return 'Hasło jest za słabe – użyj min. 8 znaków, w tym cyfry.';
+    if (/weak_password/i.test(code) || /Password should be|weak/i.test(m)) return 'Hasło jest za krótkie lub za słabe – użyj co najmniej 8 znaków.';
     if (/rate limit|too many/i.test(m)) return 'Za dużo prób. Odczekaj chwilę i spróbuj ponownie.';
     if (/invalid.*email|Unable to validate email/i.test(m)) return 'Nieprawidłowy adres e-mail.';
     if (/duplicate key.*nick|profiles_nick_key/i.test(m)) return 'Ten pseudonim jest już zajęty.';
@@ -84,8 +88,18 @@ window.Cloud = (() => {
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirectTo() });
     if (error) throw new Error(plError(error));
   }
-  async function updatePassword(password) {
-    const { error } = await sb.auth.updateUser({ password });
+  // A7: przy włączonym „Secure password change” Supabase może zażądać kodu z e-maila (reauthenticate → nonce).
+  // Zwraca { needsCode: true }, gdy trzeba poprosić o kod; reset hasła z linku w e-mailu przechodzi bez kodu.
+  async function updatePassword(password, nonce) {
+    const { error } = await sb.auth.updateUser(nonce ? { password, nonce } : { password });
+    if (error) {
+      if (!nonce && window.TyperHaslo?.needsReauth(error)) return { needsCode: true };
+      throw new Error(plError(error));
+    }
+    return { needsCode: false };
+  }
+  async function reauthenticate() {
+    const { error } = await sb.auth.reauthenticate();
     if (error) throw new Error(plError(error));
   }
   // Wylogowanie musi działać ZAWSZE – także bez internetu i przy zawieszonym zapytaniu.
@@ -233,7 +247,7 @@ window.Cloud = (() => {
   return {
     get enabled() { return enabled; },
     get user() { return user; },
-    init, signUp, signIn, signOut, resetPassword, updatePassword, deleteAccount, getProfile, setNick,
+    init, signUp, signIn, signOut, resetPassword, updatePassword, reauthenticate, deleteAccount, getProfile, setNick,
     ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup,
     pushSave, pushDelete, pushTest, pushOffDevice,
     push, remove, flush, fullSync, pending: () => loadQ().length,

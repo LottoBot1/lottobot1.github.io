@@ -7,6 +7,12 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.17', date: '2026-12-06', items: [
+      'Wyniki grupy liczą się od losowań po Twoim dołączeniu do grupy.',
+      'Poprawiona odmiana słów przy liczbach (np. „2 zakłady”, „5 trafień”).',
+      'Zmiana hasła może wymagać kodu wysłanego na Twój e-mail. Hasło ma co najmniej 8 znaków.',
+      'Zaktualizowana polityka prywatności (link w zakładce Więcej).',
+    ] },
     { v: '2.9.16', date: '2026-12-04', items: [
       'Zaktualizowana polityka prywatności (link w zakładce Więcej).',
       'Udostępniane zestawy mają nowy tytuł: „Moje liczby – Typer49”.',

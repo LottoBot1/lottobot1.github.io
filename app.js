@@ -25,6 +25,7 @@
   const fmtShort = s => { const d = parseISO(s); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}`; };
   const dayName = s => DAY_NAMES[parseISO(s).getDay()];
   const fmtDT = iso => TT.formatDateTime(new Date(iso));     // data i godzina w czasie polskim
+  const { plural, count: ileN } = window.TyperOdmiana;     // T1: jedna funkcja odmiany po liczebnikach (odmiana.js)
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const sum = a => a.reduce((x, y) => x + y, 0);
@@ -351,7 +352,7 @@
     sets.forEach(s => addBet(s.nums, s.method || 'manual', s.base || 'lotto', s.plus));
     localStorage.removeItem(PENDING_SAVE);
     state.lastGen.forEach(g => { if (sets.some(s => s.nums.join(',') === g.nums.join(','))) g.saved = true; });
-    const n = sets.length, what = n === 1 ? 'zestaw' : `${n} ${n < 5 ? 'zestawy' : 'zestawów'}`;
+    const n = sets.length, what = n === 1 ? 'zestaw' : ileN(n, 'zestaw', 'zestawy', 'zestawów');
     toast(clicked !== target
       ? `Losowanie z ${fmtDate(clicked)} już się odbyło – ${what} zapisano na następne (${fmtDate(target)}).`
       : `Zapisano ${what}, ${n === 1 ? 'który czekał' : 'które czekały'} na logowanie ✓`);
@@ -489,7 +490,6 @@
   // ------------------------------------------------------------------ systemy skrócone (Premium – featureTiers.systems)
   const TS = window.TyperSystemy;
   const SYS_CONFIRM_GR = 100 * 100;   // system droższy niż 100 zł → okno z potwierdzeniem
-  const plural = (n, one, few, many) => n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
   const HITS_WORD = { 3: '3 trafienia (trójkę)', 4: '4 trafienia (czwórkę)', 5: '5 trafień (piątkę)' };
   const guarText = (m, k) => `Gwarancja ${m} z ${k}: jeśli ${k} ${plural(k, 'wylosowana liczba', 'wylosowane liczby', 'wylosowanych liczb')} ${k >= 5 ? 'będzie' : 'będą'} wśród wybranych, co najmniej jeden zakład ma ${HITS_WORD[m]}. Gdy trafisz mniej z wybranych, gwarancji nie ma.`;
   const fmtSecs = (ms, short = false) => ms < 100 ? (short ? '<0,1 s' : 'poniżej 0,1 s') : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
@@ -552,7 +552,7 @@
       <p class="hint">Dla porównania system pełny z ${r.v} liczb: ${r.full} ${plural(r.full, 'zakład', 'zakłady', 'zakładów')} = ${TB.fmtZl(full.total)}.</p>
       <p class="hint">${guarText(r.m, r.k)}</p>
       ${tooBig
-        ? `<div class="alert">Ten system ma ${n} zakładów – więcej niż limit ${TS.MAX_BETS}. Wybierz mniej liczb albo słabszą gwarancję.</div>`
+        ? `<div class="alert">Ten system ma ${ileN(n, 'zakład', 'zakłady', 'zakładów')} – więcej niż limit ${TS.MAX_BETS}. Wybierz mniej liczb albo słabszą gwarancję.</div>`
         : `<button class="btn primary big" id="sysSave" ${r.saved ? 'disabled' : ''}>${r.saved ? 'Zapisano ✓' : `Zapisz wszystkie zakłady (${n})`}</button>`}
       <p class="hint resp">⚠️ System skrócony nie zwiększa szansy na wygraną w przeliczeniu na wydaną złotówkę. Daje tylko pewność mniejszej wygranej, gdy wylosowane liczby znajdą się wśród Twoich. 🔞 Gra tylko dla osób pełnoletnich.</p>
       <p class="hint">Policzono w ${fmtSecs(r.wall)}.</p>
@@ -735,7 +735,7 @@
       }
     });
     const played = state.bets.filter(b => b.played).length;
-    $('#betsSummary').textContent = `${state.bets.length} zakładów · ${played} zagranych`;
+    $('#betsSummary').textContent = `${ileN(state.bets.length, 'zakład', 'zakłady', 'zakładów')} · ${ileN(played, 'zagrany', 'zagrane', 'zagranych')}`;
     renderBilans();
 
     if (!list.length) {
@@ -807,8 +807,8 @@
     const r = TB.summarize(bilansEntries(), p, TT.dateISO(now()));
     const label = { month: 'w tym miesiącu', year: 'w tym roku', all: 'od początku' }[p];
     const notes = [];
-    if (r.missing) notes.push(`⚠️ ${r.missing} ${r.missing === 1 ? 'wygrana' : 'wygranych'} bez wpisanej kwoty – uzupełnij przy zakładzie (filtr „Trafione 3+”).`);
-    if (r.pending) notes.push(`⏳ ${r.pending} ${r.pending === 1 ? 'zakład czeka' : 'zakładów czeka'} na losowanie – koszt już jest wliczony.`);
+    if (r.missing) notes.push(`⚠️ ${ileN(r.missing, 'wygrana', 'wygrane', 'wygranych')} bez wpisanej kwoty – uzupełnij przy zakładzie (filtr „Trafione 3+”).`);
+    if (r.pending) notes.push(`⏳ ${ileN(r.pending, 'zakład czeka', 'zakłady czekają', 'zakładów czeka')} na losowanie – koszt już jest wliczony.`);
     if (r.suggested) notes.push(`ℹ️ ${r.suggested} × stała wygrana za trójkę z podpowiedzi – sprawdź na kuponie.`);
     el.innerHTML = `
       <div class="card-head"><h2>💰 Bilans</h2><span class="muted">${r.count} zagranych ${label}</span></div>
@@ -842,10 +842,10 @@
       all.forEach(d => { const h = d.nums.filter(n => set.has(n)).length; cnt[h]++; if (h > best.h || (h === best.h && d.date > best.d.date)) best = { h, d }; });
       const lastHits = last ? last.nums.filter(n => set.has(n)) : [];
       const tot = { arr: cnt.slice(3), n: all.length };
-      return `<div class="check-block"><b>${GAMES[key]}</b> – ostatnie losowanie ${last ? fmtDate(last.date) : '–'}: <b>${lastHits.length} trafień</b>
+      return `<div class="check-block"><b>${GAMES[key]}</b> – ostatnie losowanie ${last ? fmtDate(last.date) : '–'}: <b>${ileN(lastHits.length, 'trafienie', 'trafienia', 'trafień')}</b>
         ${last ? balls(last.nums, 'xs', set) : ''}
-        <div class="hint">W całej historii (${all.length} losowań): 3 traf. – ${cnt[3]}×, 4 – ${cnt[4]}×, 5 – ${cnt[5]}×, 6 – ${cnt[6]}×.
-        ${best.d ? `Najlepiej: ${best.h} trafień (${fmtDate(best.d.date)}).` : ''}</div></div>`;
+        <div class="hint">W całej historii (${ileN(all.length, 'losowanie', 'losowania', 'losowań')}): 3 traf. – ${cnt[3]}×, 4 – ${cnt[4]}×, 5 – ${cnt[5]}×, 6 – ${cnt[6]}×.
+        ${best.d ? `Najlepiej: ${ileN(best.h, 'trafienie', 'trafienia', 'trafień')} (${fmtDate(best.d.date)}).` : ''}</div></div>`;
     };
     $('#checkResult').innerHTML = `<div style="margin-top:10px">${balls(nums, 'sm')}</div>${block('lotto')}${block('lottoplus')}`;
   }
@@ -859,7 +859,7 @@
     a.href = URL.createObjectURL(blob); a.download = `${name}-${isoDate(new Date())}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    const msg = `Wyeksportowano ${bets.length} zakładów.`;
+    const msg = `Wyeksportowano ${ileN(bets.length, 'zakład', 'zakłady', 'zakładów')}.`;
     if (bets === state.bets) $('#ioMsg').textContent = msg; else toast(msg);
   }
 
@@ -971,7 +971,7 @@
   }
 
   // ------------------------------------------------------------------ konto i synchronizacja
-  const acct = { mode: 'login', recovery: false, profile: null, syncInfo: null, busy: false };
+  const acct = { mode: 'login', recovery: false, pwCode: null, profile: null, syncInfo: null, busy: false };
 
   function setAcctMsg(text, ok = false) {
     const el = $('#acctMsg'); if (!el) return;
@@ -1012,12 +1012,24 @@
       el.innerHTML = '<h2>Konto</h2><p class="hint">Logowanie chwilowo nie działa (brak połączenia z serwerem kont). Spróbuj później – statystyki, generator i sprawdzanie kuponu działają normalnie.</p>';
       return;
     }
+    if (acct.recovery && u && acct.pwCode) {           // A7: Supabase prosi o kod z e-maila przed zmianą hasła
+      el.innerHTML = `
+        <h2>Potwierdź zmianę hasła</h2>
+        <p class="hint">Dla bezpieczeństwa wysłaliśmy kod na adres <b>${esc(u.email)}</b>. Wpisz go poniżej (sprawdź też folder spam).</p>
+        <form id="pwCodeForm" class="form">
+          <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Kod z e-maila" required>
+          <button class="btn primary big">Potwierdź i zapisz hasło</button>
+        </form><p id="acctMsg" class="acct-msg"></p>
+        <div class="row-gap"><button class="link-btn" id="pwResend">Wyślij kod ponownie</button><button class="link-btn" id="pwCancel">Anuluj</button></div>`;
+      return;
+    }
     if (acct.recovery && u) {
       el.innerHTML = `
         <h2>Ustaw nowe hasło</h2>
         <form id="pwForm" class="form">
           ${TH.usernameField ? TH.usernameField(u.email) : ''}
-          ${TH.field('name="pw" autocomplete="new-password" placeholder="Nowe hasło (min. 8 znaków)" required minlength="8"')}
+          ${TH.field(`name="pw" autocomplete="new-password" placeholder="Nowe hasło (min. ${TH.MIN_LENGTH} znaków)" required minlength="${TH.MIN_LENGTH}"`)}
+          <p class="hint">Hasło musi mieć co najmniej ${TH.MIN_LENGTH} znaków.</p>
           <button class="btn primary big">Zapisz hasło</button>
         </form><p id="acctMsg" class="acct-msg"></p>`;
       return;
@@ -1073,7 +1085,8 @@
         : 'Zaloguj się, aby zapisywać zakłady i mieć je na wszystkich urządzeniach.'}</p>
       <form id="authForm" class="form">
         <input class="input" type="email" name="email" autocomplete="email" placeholder="Adres e-mail" required>
-        ${reset ? '' : TH.field(`name="pw" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Hasło${reg ? ' (min. 8 znaków)' : ''}" required minlength="${reg ? 8 : 1}"`)}
+        ${reset ? '' : TH.field(`name="pw" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Hasło${reg ? ` (min. ${TH.MIN_LENGTH} znaków)` : ''}" required minlength="${reg ? TH.MIN_LENGTH : 1}"`)}
+        ${reg ? `<p class="hint">Hasło musi mieć co najmniej ${TH.MIN_LENGTH} znaków.</p>` : ''}
         ${reg ? `<label class="check-row"><input type="checkbox" name="terms" required> <span>Mam ukończone 18 lat i akceptuję <a href="privacy.html" target="_blank">zasady prywatności</a>.</span></label>` : ''}
         <button class="btn primary big">${reset ? 'Wyślij link' : reg ? 'Załóż konto' : 'Zaloguj się'}</button>
       </form>
@@ -1129,7 +1142,7 @@
       // Zakłady gościa zostają; te, których przeniesienia konto jeszcze nie potwierdziło, wracają na listę gościa.
       if (store.get(OWNER_KEY, null)) { state.bets = []; saveBets(); store.set(OWNER_KEY, null); }
       if (guestBets.some(b => b.moved)) { guestBets = guestBets.map(({ moved, ...b }) => b); saveGuest(); }   // eslint-disable-line no-unused-vars
-      acct.profile = null; acct.recovery = false; rk.groups = []; rk.group = null; rk.guestLater = false;
+      acct.profile = null; acct.recovery = false; acct.pwCode = null; rk.groups = []; rk.group = null; rk.guestLater = false;
       renderAll();
     }
     if (state.view === 'account') renderAccount();
@@ -1145,7 +1158,9 @@
       if (t.closest('#acctTabs .seg-btn')) { acct.mode = t.closest('.seg-btn').dataset.mode; renderAccount(); }
       if (t.id === 'resetLink') { acct.mode = acct.mode === 'reset' ? 'login' : 'reset'; renderAccount(); }
       if (t.id === 'syncNow') withBusy(t, () => syncNow(false));
-      if (t.id === 'changePwBtn') { acct.recovery = true; renderAccount(); }
+      if (t.id === 'changePwBtn') { acct.recovery = true; acct.pwCode = null; renderAccount(); }
+      if (t.id === 'pwCancel') { acct.recovery = false; acct.pwCode = null; renderAccount(); }
+      if (t.id === 'pwResend') withBusy(t, async () => { await Cloud.reauthenticate(); setAcctMsg('Wysłaliśmy nowy kod na Twój e-mail.', true); });
       if (t.id === 'logoutBtn') withBusy(t, async () => {
         if (Cloud.pending() && !confirm('Część zmian nie została jeszcze wysłana (brak internetu). Wylogować mimo to?')) return;
         await Cloud.signOut();
@@ -1173,8 +1188,19 @@
         }
         await Cloud.signIn(email, f.pw.value);
       });
+      const pwDone = () => { acct.recovery = false; acct.pwCode = null; renderAccount(); setAcctMsg('Hasło zostało zmienione ✓', true); };
       if (f.id === 'pwForm') withBusy(btn, async () => {
-        await Cloud.updatePassword(f.pw.value); acct.recovery = false; renderAccount(); setAcctMsg('Hasło zostało zmienione ✓', true);
+        const pw = f.pw.value;
+        const r = await Cloud.updatePassword(f.pw.value);
+        if (!r.needsCode) { pwDone(); return; }
+        // A7: Supabase wymaga potwierdzenia – wysyłamy kod na e-mail i prosimy o niego (hasło tylko w pamięci strony)
+        await Cloud.reauthenticate();
+        acct.pwCode = { pw }; renderAccount(); setAcctMsg('Wysłaliśmy kod na Twój e-mail.', true);
+      });
+      if (f.id === 'pwCodeForm') withBusy(btn, async () => {
+        if (!acct.pwCode) return;
+        await Cloud.updatePassword(acct.pwCode.pw, f.code.value.trim());
+        pwDone();
       });
       if (f.id === 'nickForm') withBusy(btn, async () => {
         const nick = f.nick.value.trim();
@@ -1292,7 +1318,7 @@
     $('#groupList').innerHTML = rk.groups.length ? rk.groups.map(g => `
       <div class="group-item">
         <div><b>${esc(g.name)}</b> ${g.is_owner ? '<span class="pill">Twoja</span>' : ''}
-          <div class="muted">${g.members} ${g.members === 1 ? 'osoba' : g.members < 5 ? 'osoby' : 'osób'} · kod <span class="code">${esc(g.invite_code)}</span></div></div>
+          <div class="muted">${ileN(g.members, 'osoba', 'osoby', 'osób')} · kod <span class="code">${esc(g.invite_code)}</span></div></div>
         <div class="row-gap" style="margin:0">
           <button class="btn sm" data-ginvite="${g.id}">📤 Zaproś</button>
           ${g.is_owner ? `<button class="btn sm" data-gdel="${g.id}">🗑</button>` : `<button class="btn sm" data-gleave="${g.id}">Opuść</button>`}
@@ -1624,7 +1650,7 @@
     $('#withPlus').addEventListener('change', () => { if (state.method === 'system') renderSysResults(); });
     $('#cntMinus').addEventListener('click', () => { state.count = Math.max(1, state.count - 1); $('#cntVal').textContent = state.count; });
     $('#cntPlus').addEventListener('click', () => {
-      if (state.count >= LIMITS.setsPerClick && !hasFeature('manySets')) { requireFeature('manySets', `Więcej niż ${LIMITS.setsPerClick} zestawy na raz`); return; }
+      if (state.count >= LIMITS.setsPerClick && !hasFeature('manySets')) { requireFeature('manySets', `Więcej niż ${ileN(LIMITS.setsPerClick, 'zestaw', 'zestawy', 'zestawów')} na raz`); return; }
       state.count = Math.min(10, state.count + 1); $('#cntVal').textContent = state.count;
     });
     $('#filterList').addEventListener('change', e => {
@@ -1649,7 +1675,7 @@
         const todo = state.lastGen.filter(g => !g.saved);
         if (!todo.length) { toast('Wszystkie już zapisane'); return; }
         if (!canAddBets(todo.length)) return;
-        if (saveSets(todo.map(asSet))) { todo.forEach(g => { g.saved = true; }); renderGenResults(); toast(`Zapisano ${todo.length} zakładów ✓`); }
+        if (saveSets(todo.map(asSet))) { todo.forEach(g => { g.saved = true; }); renderGenResults(); toast(`Zapisano ${ileN(todo.length, 'zakład', 'zakłady', 'zakładów')} ✓`); }
       }
     });
     $('#picker').addEventListener('click', e => {
@@ -1727,7 +1753,7 @@
     $('#wipeBtn').addEventListener('click', () => {
       const where = Cloud.user ? 'z konta (na wszystkich urządzeniach)' : 'z tego urządzenia';
       if (!state.bets.length) { toast('Nie masz zapisanych zakładów'); return; }
-      if (confirm(`Usunąć wszystkie ${state.bets.length} zakłady ${where}? Tego nie da się cofnąć (chyba że masz eksport).`)) {
+      if (confirm(`Usunąć ${state.bets.length === 1 ? '1 zakład' : `wszystkie ${ileN(state.bets.length, 'zakład', 'zakłady', 'zakładów')}`} ${where}? Tego nie da się cofnąć (chyba że masz eksport).`)) {
         if (Cloud.user) state.bets.forEach(b => Cloud.remove(b.id));
         state.bets = []; saveBets(); renderAll(); toast('Usunięto zakłady');
       }
