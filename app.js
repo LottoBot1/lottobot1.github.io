@@ -543,7 +543,7 @@
     if (r.error) { el.innerHTML = `<div class="card"><p class="hint">❌ ${esc(r.error)}</p></div>`; return; }
     const n = r.bets.length, c = sysCost(n), full = sysCost(r.full), tooBig = n > TS.MAX_BETS;
     el.innerHTML = `<div class="card sys-res">
-      <div class="card-head"><h2>System: ${r.v} liczb, ${r.m} z ${r.k}</h2><span class="status win">✓ gwarancja sprawdzona</span></div>
+      <div class="card-head"><h2>System: ${r.v} liczb, ${r.m} z ${r.k}</h2><span class="status win">✓ układ sprawdzony</span></div>
       <div class="sys-cost${c.total > SYS_CONFIRM_GR ? ' high' : ''}">
         <span class="muted">Koszt systemu${c.plus ? ' (z Plusem)' : ''}</span>
         <b>${TB.fmtZl(c.total)}</b>
@@ -833,7 +833,9 @@
 
   // ------------------------------------------------------------------ sprawdzanie kuponu
   function checkTicket() {
-    const p = parseNums($('#checkInput').value);
+    const raw = $('#checkInput').value;
+    // Q1-09: w kuponie tylko cyfry, spacje, przecinki i średniki – „-1” czy „1.5” to błąd, nie liczba 1
+    const p = /[^\d\s,;]/.test(raw) ? { err: 'Wpisz tylko liczby oddzielone spacją, przecinkiem lub średnikiem.' } : parseNums(raw);
     if (p.err) { $('#checkResult').innerHTML = `<p class="hint">❌ ${p.err}</p>`; return; }
     const nums = p.nums, set = new Set(nums);
     const block = key => {
@@ -1935,6 +1937,8 @@
     Cloud.init({
       auth: onAuth,
       recovery: () => { acct.recovery = true; setView('account'); },
+      // Q1-10: serwer odrzucił zmianę (np. limit zakładów) – mówimy o tym zamiast milczeć
+      rejected: (n, msg) => toast(`Nie zapisano na koncie ${ileN(n, 'zmiany', 'zmian', 'zmian')} w zakładach: ${msg}`),
       status: s => {
         acct.syncInfo = s;
         const line = $('#syncLine'); if (line) line.textContent = syncLabel();

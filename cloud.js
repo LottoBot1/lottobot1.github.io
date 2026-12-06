@@ -8,10 +8,18 @@ window.Cloud = (() => {
   const enabled = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase && window.supabase.createClient);
 
   let sb = null, user = null, flushing = null, lastSync = null;
-  const handlers = { auth: () => {}, recovery: () => {}, status: () => {} };
+  const handlers = { auth: () => {}, recovery: () => {}, status: () => {}, rejected: () => {} };
 
-  const loadQ = () => { try { return JSON.parse(localStorage.getItem(QKEY)) || []; } catch { return []; } };
   const saveQ = q => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* brak miejsca */ } };
+  // Każda operacja w kolejce ma własny identyfikator (qid): po wysyłce usuwamy dokładnie wysłane operacje (Q1-02).
+  // Operacje zapisane przez starsze wersje dostają qid przy pierwszym odczycie (od razu zapisany).
+  let qseq = 0;
+  const newQid = () => Date.now().toString(36) + '-' + (++qseq).toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  const loadQ = () => {
+    let q; try { q = JSON.parse(localStorage.getItem(QKEY)) || []; } catch { return []; }
+    if (q.some(o => !o.qid)) { q = q.map(o => o.qid ? o : { ...o, qid: newQid() }); saveQ(q); }
+    return q;
+  };
 
   const toRow = b => ({ id: b.id, created_at: b.t, nums: b.nums, method: String(b.method || 'manual').slice(0, 20),
     base: b.base === 'lottoplus' ? 'lottoplus' : 'lotto', plus: !!b.plus, played: !!b.played,
@@ -183,31 +191,56 @@ window.Cloud = (() => {
   // np. bez internetu sesja nie może się odświeżyć. Wyśle się po powrocie połączenia (flush wymaga sesji).
   const ownerKnown = () => { try { const v = JSON.parse(localStorage.getItem('typer.owner')); return !!v; } catch { return false; } };
   const canQueue = () => !!user || ownerKnown();
-  function push(bet) { if (!canQueue()) return; const q = loadQ().filter(o => !(o.op === 'upsert' && o.bet.id === bet.id)); q.push({ op: 'upsert', bet }); saveQ(q); flush(); }
-  function remove(id) { if (!canQueue()) return; const q = loadQ().filter(o => o.bet?.id !== id && o.id !== id); q.push({ op: 'delete', id }); saveQ(q); flush(); }
+  function push(bet) { if (!canQueue()) return; const q = loadQ().filter(o => !(o.op === 'upsert' && o.bet.id === bet.id)); q.push({ op: 'upsert', bet, qid: newQid() }); saveQ(q); flush(); }
+  function remove(id) { if (!canQueue()) return; const q = loadQ().filter(o => o.bet?.id !== id && o.id !== id); q.push({ op: 'delete', id, qid: newQid() }); saveQ(q); flush(); }
+
+  const retryLater = e => isNetErr(e) || e.status >= 500 || e.code === 'PGRST301';   // sieć, serwer, wygasła sesja
+  const sendUpserts = ops => sb.from('bets').upsert(ops.map(o => ({ ...toRow(o.bet), user_id: user.id })), { onConflict: 'user_id,id' });
+  // Usuwa z kolejki dokładnie te operacje (po qid) – zmiany dopisane w czasie wysyłki zostają.
+  function dropSent(ops) {
+    const ids = new Set(ops.map(o => o.qid));
+    const q = loadQ().filter(o => !ids.has(o.qid)); saveQ(q);
+    return { q, stuck: loadQ().some(o => ids.has(o.qid)) };   // stuck: nie da się zapisać kolejki – przerwij, zamiast powtarzać
+  }
 
   function flush() {
     if (!user || !sb) return Promise.resolve();
     if (flushing) return flushing;
     flushing = (async () => {
       let q = loadQ();
-      while (q.length && navigator.onLine !== false) {
+      const rejected = [];
+      send: while (q.length && navigator.onLine !== false) {
         // zbiorczo: kolejne upserty w jednym zapytaniu
         const op = q[0];
         let n = 1, error;
         if (op.op === 'upsert') {
           while (n < q.length && n < 200 && q[n].op === 'upsert') n++;
-          ({ error } = await sb.from('bets').upsert(q.slice(0, n).map(o => ({ ...toRow(o.bet), user_id: user.id })), { onConflict: 'user_id,id' }));
+          ({ error } = await sendUpserts(q.slice(0, n)));
         } else {
           ({ error } = await sb.from('bets').delete().eq('user_id', user.id).eq('id', op.id));
         }
+        let done = q.slice(0, n);
         if (error) {
-          if (isNetErr(error) || error.status >= 500 || error.code === 'PGRST301') break;   // spróbujemy później
-          console.warn('Pominięto zmianę odrzuconą przez serwer:', error.message);           // np. błędne dane
-        }
-        q = loadQ().slice(n); saveQ(q);
-        if (!error) lastSync = new Date();
+          if (retryLater(error)) break;                                                     // spróbujemy później
+          if (n > 1) {
+            // Q1-10: serwer odrzucił partię – wysyłamy pojedynczo, żeby jeden błędny zakład nie blokował pozostałych
+            done = [];
+            for (const o of q.slice(0, n)) {
+              const { error: e1 } = await sendUpserts([o]);
+              if (e1 && retryLater(e1)) { const r = dropSent(done); q = r.q; break send; }
+              if (e1) { rejected.push(e1); console.warn('Pominięto zmianę odrzuconą przez serwer:', e1.message); }
+              else lastSync = new Date();
+              done.push(o);
+            }
+          } else {
+            rejected.push(error); console.warn('Pominięto zmianę odrzuconą przez serwer:', error.message);   // np. błędne dane
+          }
+        } else lastSync = new Date();
+        const r = dropSent(done);
+        q = r.q;
+        if (r.stuck) break;
       }
+      if (rejected.length) handlers.rejected(rejected.length, plError(rejected[0]));
       status();
     })().finally(() => { flushing = null; });
     return flushing;
@@ -237,7 +270,7 @@ window.Cloud = (() => {
       if (!b.synced) fresh.push(b);
     }
     if (fresh.length) {
-      fresh.forEach(b => { const q = loadQ(); q.push({ op: 'upsert', bet: b }); saveQ(q); remote.set(b.id, { ...b, synced: true }); });
+      fresh.forEach(b => { const q = loadQ(); q.push({ op: 'upsert', bet: b, qid: newQid() }); saveQ(q); remote.set(b.id, { ...b, synced: true }); });
       await flush();
     }
     lastSync = new Date(); status();

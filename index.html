@@ -206,7 +206,7 @@
       <div id="rankBody" hidden>
         <div class="card">
           <div class="card-head"><h2>Wyniki grupy</h2><span class="pill">👥 beta</span></div>
-          <select class="input" id="rankGroup" hidden></select>
+          <select class="input" id="rankGroup" aria-label="Grupa" hidden></select>
           <div class="chips" id="rankPeriod" style="margin-top:10px">
             <button class="chip" data-p="week">7 dni</button>
             <button class="chip active" data-p="month">30 dni</button>
@@ -286,8 +286,8 @@
         <h2>Dodaj wynik ręcznie</h2>
         <p class="hint">Na wypadek, gdyby automat jeszcze nie pobrał wyniku. Wynik ręczny zostanie zastąpiony oficjalnym, gdy ten się pojawi.</p>
         <div class="row-gap">
-          <select class="input" id="manGame"><option value="lotto">Lotto</option><option value="lottoplus">Lotto Plus</option></select>
-          <input class="input" id="manDate" type="date">
+          <select class="input" id="manGame" aria-label="Gra"><option value="lotto">Lotto</option><option value="lottoplus">Lotto Plus</option></select>
+          <input class="input" id="manDate" type="date" aria-label="Data losowania">
         </div>
         <div class="row-gap">
           <input class="input" id="manNums" inputmode="numeric" placeholder="6 liczb, np. 1 7 14 17 20 27">

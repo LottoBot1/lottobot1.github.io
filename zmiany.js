@@ -7,6 +7,10 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.19', date: '2026-12-06', items: [
+      'Czytelniejsze kolory linków w jasnym motywie i większe przyciski.',
+      'Poprawki zapisu zakładów bez internetu.',
+    ] },
     { v: '2.9.18', date: '2026-12-06', items: [
       'Nowy adres aplikacji: typer49.pl.',
       'Zaloguj się ponownie, a na telefonie zainstaluj aplikację z nowego adresu i włącz powiadomienia.',
