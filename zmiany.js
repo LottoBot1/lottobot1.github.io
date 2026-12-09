@@ -7,6 +7,9 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.22', date: '2026-12-09', items: [
+      'Polityka prywatności: jak usunąć konto bez aplikacji.',
+    ] },
     { v: '2.9.20', date: '2026-12-09', items: [
       'Import kopii pomija błędne zakłady i mówi, ile ich było.',
       'Zakład, którego nie udało się zapisać na koncie, zostaje na urządzeniu z oznaczeniem ⚠️.',
