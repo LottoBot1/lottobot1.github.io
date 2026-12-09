@@ -169,7 +169,11 @@ jobs:
           mkdir _site
           git archive "$CODE" | tar -x -C _site
           rm -rf _site/data _site/.github _site/.claude
+          # Pliki i katalogi z kropką (np. .gitignore) nie trafiają na stronę – poza .well-known
+          # (assetlinks.json: Digital Asset Links dla aplikacji Android, v2.9.21).
+          find _site -mindepth 1 -name '.*' ! -name '.well-known' -prune -exec rm -rf {} +
           git archive origin/main data | tar -x -C _site
+          [ -f _site/.well-known/assetlinks.json ] || echo "::warning::Brak .well-known/assetlinks.json w publikowanej stronie."
           echo "Kod: $(git rev-parse --short "$CODE") · wyniki: $(git rev-parse --short origin/main)"
           if [ "$TEST_RESULT" = "success" ]; then
             git push -q -f origin "$GITHUB_SHA:refs/heads/last-good"
@@ -181,6 +185,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: _site
+          # Bez tej opcji akcja pomija katalogi z kropką, a .well-known/assetlinks.json musi być na stronie.
+          # .git i .github akcja pomija zawsze; pozostałe pliki z kropką usuwa krok „Złóż stronę”.
+          include-hidden-files: true
 
       # Publikacja: do 3 prób z przerwami 1 i 2 min – usługa GitHuba bywa chwilowo niedostępna
       # (19.11.2026: „Fetching artifact metadata failed”). Po 2 nieudanych próbach przebieg kończy się błędem

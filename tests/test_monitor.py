@@ -247,5 +247,41 @@ class Report(unittest.TestCase):
         self.assertIn("- info", r)
 
 
+class AssetLinks(unittest.TestCase):
+    """Plik .well-known/assetlinks.json dla aplikacji Android (v2.9.21)."""
+    J = "application/json; charset=utf-8"
+
+    def test_pusta_lista_bez_alarmu(self):
+        self.assertIsNone(M.assetlinks_problem(200, self.J, "[]\n"))
+
+    def test_lista_z_wpisem_bez_alarmu(self):
+        body = json.dumps([{"relation": ["delegate_permission/common.handle_all_urls"],
+                            "target": {"namespace": "android_app", "package_name": "pl.typer49.app",
+                                       "sha256_cert_fingerprints": ["AA:BB"]}}])
+        self.assertIsNone(M.assetlinks_problem(200, self.J, body))
+
+    def test_brak_pliku(self):
+        p = M.assetlinks_problem(404, "text/html", "")
+        self.assertIn("HTTP 404", p)
+        self.assertIn(".well-known", p)
+
+    def test_brak_odpowiedzi(self):
+        self.assertIn("HTTP None", M.assetlinks_problem(None, "", ""))
+
+    def test_zly_typ(self):
+        self.assertIn("application/json", M.assetlinks_problem(200, "text/html", "[]"))
+
+    def test_zly_json(self):
+        self.assertIn("JSON", M.assetlinks_problem(200, self.J, "<html>"))
+
+    def test_nie_lista(self):
+        self.assertIn("listę", M.assetlinks_problem(200, self.J, "{}"))
+        self.assertIn("listę", M.assetlinks_problem(200, self.J, "[1]"))
+
+    def test_plik_w_repozytorium_poprawny(self):
+        body = (Path(__file__).resolve().parent.parent / ".well-known" / "assetlinks.json").read_text(encoding="utf-8")
+        self.assertIsNone(M.assetlinks_problem(200, self.J, body))
+
+
 if __name__ == "__main__":
     unittest.main()

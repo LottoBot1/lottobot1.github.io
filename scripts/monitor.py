@@ -26,6 +26,7 @@ import os
 import re
 import smtplib
 import sys
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -189,6 +190,37 @@ def workflow_problem(runs: list[dict]) -> str | None:
             f"Szczegóły: {last.get('html_url', 'zakładka Actions')}")
 
 
+ASSETLINKS = f"{SITE}/.well-known/assetlinks.json"
+
+
+def assetlinks_problem(status: int | None, content_type: str, body: str) -> str | None:
+    """Digital Asset Links dla aplikacji Android (Etap 6): plik musi być dostępny (200), jako JSON
+    (application/json) i zawierać listę obiektów. Pusta lista jest poprawna (przed założeniem aplikacji w Play)."""
+    where = f"Plik {ASSETLINKS}"
+    if status != 200:
+        return (f"{where} nie jest dostępny (HTTP {status}). Aplikacja z Google Play pokaże wtedy pasek adresu "
+                f"– sprawdź, czy automat publikuje katalog .well-known.")
+    if "application/json" not in (content_type or "").lower():
+        return f"{where} ma zły typ ({content_type or 'brak'}) – Android wymaga application/json."
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return f"{where} nie jest poprawnym JSON-em."
+    if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
+        return f"{where} musi zawierać listę (np. [] albo [{{…}}])."
+    return None
+
+
+def fetch_text(url: str, timeout: int = 30) -> tuple[int | None, str, str]:
+    """(kod HTTP, Content-Type, treść); błąd HTTP nie jest wyjątkiem."""
+    req = urllib.request.Request(url, headers={"User-Agent": "typer49-monitor", "Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers.get("Content-Type", ""), r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Content-Type", "") if e.headers else "", ""
+
+
 def key_is_public(key: str) -> bool:
     """Tylko klucz publiczny: nowy „publishable” albo stary JWT z rolą anon. Nigdy service_role / secret."""
     if not key:
@@ -309,6 +341,14 @@ def main() -> int:
             latest[game] = None
             problems.append(f"Nie da się pobrać wyników {GAME_NAMES[game]} ze strony {SITE} ({e}). "
                             f"Strona może nie działać – sprawdź ją w przeglądarce.")
+
+    # 1a. Digital Asset Links (plik dla aplikacji Android)
+    try:
+        p = assetlinks_problem(*fetch_text(ASSETLINKS))
+        if p:
+            problems.append(p)
+    except Exception as e:                           # noqa: BLE001
+        notes.append(f"Nie udało się sprawdzić {ASSETLINKS} ({e}).")
 
     # 2. automat wyników
     try:
