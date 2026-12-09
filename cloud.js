@@ -8,7 +8,8 @@ window.Cloud = (() => {
   const enabled = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase && window.supabase.createClient);
 
   let sb = null, user = null, flushing = null, lastSync = null;
-  const handlers = { auth: () => {}, recovery: () => {}, status: () => {}, rejected: () => {} };
+  // now – zegar aplikacji (poprawiony o przesunięcie zegara urządzenia, app.js); domyślnie zegar urządzenia
+  const handlers = { auth: () => {}, recovery: () => {}, status: () => {}, rejected: () => {}, now: () => new Date() };
 
   const saveQ = q => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* brak miejsca */ } };
   // Każda operacja w kolejce ma własny identyfikator (qid): po wysyłce usuwamy dokładnie wysłane operacje (Q1-02).
@@ -23,12 +24,25 @@ window.Cloud = (() => {
 
   const toRow = b => ({ id: b.id, created_at: b.t, nums: b.nums, method: String(b.method || 'manual').slice(0, 20),
     base: b.base === 'lottoplus' ? 'lottoplus' : 'lotto', plus: !!b.plus, played: !!b.played,
-    prize: b.prize != null ? b.prize : null, updated_at: new Date().toISOString() });   // kwota wygranej (bilans), kolumna z etap4_bilans.sql
+    prize: b.prize != null ? b.prize : null, updated_at: handlers.now().toISOString() });   // Q1-11: poprawiony zegar   // kwota wygranej (bilans), kolumna z etap4_bilans.sql
   const fromRow = r => ({ id: r.id, t: new Date(r.created_at).toISOString(), nums: r.nums.map(Number).sort((a, b) => a - b),
     method: r.method, base: r.base, plus: r.plus, played: r.played,
     ...(r.prize != null ? { prize: Number(r.prize) } : {}), synced: true });
 
   const isNetErr = e => !e || /fetch|network|Failed|timeout|ECONN|offline/i.test(String(e.message || e)) || e.status === 0;
+
+  // Q1-03: zakłady odrzucone przez serwer (id) – zostają na urządzeniu z oznaczeniem „nie zapisano na koncie”.
+  // Lista jest zapamiętana, bo odrzucony zakład nie ma znacznika „synced” i przy każdej synchronizacji próbujemy ponownie.
+  const RKEY = 'typer.rejected';
+  const loadRej = () => { try { const v = JSON.parse(localStorage.getItem(RKEY)); return new Set(Array.isArray(v) ? v : []); } catch { return new Set(); } };
+  const saveRej = set => { try { if (set.size) localStorage.setItem(RKEY, JSON.stringify([...set].slice(-1000))); else localStorage.removeItem(RKEY); } catch { /* brak miejsca */ } };
+  function markRejected(ids, rejectedNow) {
+    if (!ids.length) return;
+    const set = loadRej();
+    ids.forEach(id => (rejectedNow ? set.add(id) : set.delete(id)));
+    saveRej(set);
+  }
+  const isRejected = id => loadRej().has(id);
 
   function status() {
     handlers.status({ enabled, user, pending: loadQ().length, lastSync, online: navigator.onLine });
@@ -50,8 +64,20 @@ window.Cloud = (() => {
     if (/duplicate key.*nick|profiles_nick_key/i.test(m)) return 'Ten pseudonim jest już zajęty.';
     if (/profiles_nick_check/i.test(m)) return 'Pseudonim: 3–20 znaków, litery, cyfry, _ . -';
     if (/groups_name_check/i.test(m)) return 'Nazwa grupy: 3–40 znaków.';
+    // Q1-05: ograniczenia tabeli bets
+    if (/bets_nums_(valid|check)/i.test(m)) return 'Zakład musi mieć 6 różnych liczb od 1 do 49.';
+    if (/bets_id_check/i.test(m)) return 'Nieprawidłowy identyfikator zakładu (np. zakład z importowanego pliku).';
+    if (/bets_base_check|bets_method_check/i.test(m)) return 'Nieprawidłowe dane zakładu.';
+    if (/bets_prize_check/i.test(m)) return 'Nieprawidłowa kwota wygranej.';
+    if (/smallint|integer out of range/i.test(m)) return 'Zakład musi mieć 6 różnych liczb od 1 do 49.';
+    if (/timestamp|date\/time/i.test(m)) return 'Nieprawidłowa data zakładu.';
+    if (/row-level security|permission denied/i.test(m)) return 'Brak uprawnień – zaloguj się ponownie.';
+    if (/JWT|session.*(expired|missing)/i.test(m)) return 'Sesja wygasła – zaloguj się ponownie.';
     if (isNetErr(e)) return 'Brak połączenia z serwerem. Sprawdź internet.';
-    return m || 'Nieznany błąd.';
+    // komunikaty z naszych funkcji w bazie (raise exception) są po polsku
+    if (code === 'P0001' || /[ąćęłńóśźż]/i.test(m)) return m;
+    if (m) console.warn('Nieprzetłumaczony błąd serwera:', m);
+    return 'Serwer odrzucił operację. Spróbuj ponownie za chwilę.';
   }
 
   const redirectTo = () => location.origin + location.pathname;
@@ -228,14 +254,18 @@ window.Cloud = (() => {
             for (const o of q.slice(0, n)) {
               const { error: e1 } = await sendUpserts([o]);
               if (e1 && retryLater(e1)) { const r = dropSent(done); q = r.q; break send; }
-              if (e1) { rejected.push(e1); console.warn('Pominięto zmianę odrzuconą przez serwer:', e1.message); }
-              else lastSync = new Date();
+              if (e1) { rejected.push(e1); markRejected([o.bet.id], true); console.warn('Pominięto zmianę odrzuconą przez serwer:', e1.message); }
+              else { lastSync = new Date(); markRejected([o.bet.id], false); }
               done.push(o);
             }
           } else {
             rejected.push(error); console.warn('Pominięto zmianę odrzuconą przez serwer:', error.message);   // np. błędne dane
+            if (op.op === 'upsert') markRejected([op.bet.id], true);
           }
-        } else lastSync = new Date();
+        } else {
+          lastSync = new Date();
+          markRejected(done.filter(o => o.op === 'upsert').map(o => o.bet.id), false);
+        }
         const r = dropSent(done);
         q = r.q;
         if (r.stuck) break;
@@ -270,8 +300,16 @@ window.Cloud = (() => {
       if (!b.synced) fresh.push(b);
     }
     if (fresh.length) {
-      fresh.forEach(b => { const q = loadQ(); q.push({ op: 'upsert', bet: b, qid: newQid() }); saveQ(q); remote.set(b.id, { ...b, synced: true }); });
+      fresh.forEach(b => { const q = loadQ(); q.push({ op: 'upsert', bet: b, qid: newQid() }); saveQ(q); });
       await flush();
+      // Q1-03: „synced” tylko dla zakładów, które serwer przyjął. Odrzucone i czekające w kolejce (brak sieci)
+      // zostają bez znacznika – nie znikną przy następnej synchronizacji.
+      const rej = loadRej(), waiting = new Set(loadQ().filter(o => o.op === 'upsert').map(o => o.bet.id));
+      fresh.forEach(b => {
+        const ok = !rej.has(b.id) && !waiting.has(b.id);
+        const { synced: _s, ...rest } = b;
+        remote.set(b.id, ok ? { ...rest, synced: true } : rest);
+      });
     }
     lastSync = new Date(); status();
     return [...remote.values()].sort((a, b) => b.t.localeCompare(a.t));
@@ -283,6 +321,6 @@ window.Cloud = (() => {
     init, signUp, signIn, signOut, resetPassword, updatePassword, reauthenticate, deleteAccount, getProfile, setNick,
     ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup,
     pushSave, pushDelete, pushTest, pushOffDevice,
-    push, remove, flush, fullSync, pending: () => loadQ().length,
+    push, remove, flush, fullSync, pending: () => loadQ().length, isRejected,
   };
 })();

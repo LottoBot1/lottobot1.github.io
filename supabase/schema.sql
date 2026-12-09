@@ -27,10 +27,25 @@ create table if not exists public.bets (
 );
 create index if not exists bets_user_created_idx on public.bets (user_id, created_at desc);
 
+-- v2.9.20 (Q1-01): liczby zakładu = jednowymiarowa tablica 6 RÓŻNYCH liczb 1–49 bez NULL
+create or replace function public.bet_nums_ok(n smallint[]) returns boolean
+language sql immutable parallel safe set search_path = '' as $$
+  select n is not null
+     and array_ndims(n) = 1
+     and array_lower(n, 1) = 1
+     and array_length(n, 1) = 6
+     and (select count(*) filter (where x between 1 and 49) = 6 and count(distinct x) = 6
+            from unnest(n) x)
+$$;
+alter table public.bets drop constraint if exists bets_nums_valid;
+alter table public.bets add constraint bets_nums_valid check (public.bet_nums_ok(nums));
+
 -- ---------------------------------------------------------------- uprawnienia API (tylko zalogowani; RLS zawęża do własnych wierszy)
 revoke all on public.profiles, public.bets from anon;
 grant select, update            on public.profiles to authenticated;
 grant select, insert, update, delete on public.bets to authenticated;
+revoke truncate, references, trigger on public.bets from authenticated;   -- v2.9.20 (B1)
+grant execute on function public.bet_nums_ok(smallint[]) to authenticated;
 
 -- ---------------------------------------------------------------- RLS: każdy widzi tylko swoje dane
 alter table public.profiles enable row level security;

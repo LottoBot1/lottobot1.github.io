@@ -128,14 +128,16 @@ end $$;
 revoke all on function public.push_draw_check() from public, anon, authenticated;
 
 -- ================================================================ stan dla Strażnika (klucz publiczny)
--- Tylko liczby i „był błąd: tak/nie” – bez treści błędu, adresów i danych osób.
-create or replace function public.push_health()
+-- Tylko czas, próby, nieudane i „był błąd: tak/nie” – bez treści błędu, adresów, danych osób
+-- i (od v2.9.20, Q1-08) bez liczby osób i wysłanych powiadomień.
+drop function if exists public.push_health();
+create function public.push_health()
 returns table (draw_no int, draw_date date, draw_time timestamptz,
                started_at timestamptz, finished_at timestamptz, attempts int,
-               users int, sent int, failed int, has_error boolean)
+               failed int, has_error boolean)
 language sql stable security definer set search_path = '' as $$
   select d.no, d.draw_date, d.draw_time, r.started_at, r.finished_at, r.attempts,
-         r.users, r.sent, r.failed, r.error is not null
+         r.failed, r.error is not null
   from (select dr.no, dr.draw_date, dr.draw_time from public.draws dr
          where dr.game = 'lotto' order by dr.draw_time desc limit 1) d
   left join public.push_runs r on r.ref = 'lotto:' || d.no;

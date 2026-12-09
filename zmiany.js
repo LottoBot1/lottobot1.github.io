@@ -7,6 +7,11 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.20', date: '2026-12-09', items: [
+      'Import kopii pomija błędne zakłady i mówi, ile ich było.',
+      'Zakład, którego nie udało się zapisać na koncie, zostaje na urządzeniu z oznaczeniem ⚠️.',
+      'Większe przyciski i lepsza obsługa czytników ekranu.',
+    ] },
     { v: '2.9.19', date: '2026-12-06', items: [
       'Czytelniejsze kolory linków w jasnym motywie i większe przyciski.',
       'Poprawki zapisu zakładów bez internetu.',

@@ -106,9 +106,13 @@ code { background: var(--chip); padding: 1px 5px; border-radius: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .seg { display: inline-flex; background: var(--chip); border-radius: 12px; padding: 3px; border: 1px solid var(--card-b); }
-.seg-btn { border: 0; background: transparent; padding: 7px 12px; border-radius: 9px; font-weight: 600; font-size: .88rem; color: var(--muted); }
+.seg-btn { border: 0; background: transparent; padding: 7px 12px; border-radius: 9px; font-weight: 600; font-size: .88rem; color: var(--muted); min-height: 44px; }   /* Q1-07: cel dotyku ≥ 44 px */
 .seg-btn.active { background: linear-gradient(135deg, var(--accent), #5b8cff); color: #fff; box-shadow: 0 3px 10px rgba(124,92,255,.4); }
 .seg.small { margin: 4px 0 12px; }
+/* Q1-07: w górnym pasku przełącznik Lotto/Plus zostaje niższy (pasek się nie powiększa),
+   a obszar dotyku ma ≥ 44 px dzięki niewidocznemu rozszerzeniu w pionie */
+.topbar .seg-btn { min-height: 0; position: relative; }
+.topbar .seg-btn::after { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
 .seg.small .seg-btn { padding: 6px 12px; font-size: .82rem; min-height: 44px; }   /* Q1-06: cel dotyku ≥ 44 px */
 @media (max-width: 400px) { .brand-name { font-size: .92rem; } .topbar .seg-btn { padding: 7px 10px; } }
 @media (max-width: 340px) {   /* najmniejsze telefony (np. iPhone SE 1. gen.) – pasek w jednej linii */
@@ -228,12 +232,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px; }
 .btn.danger { color: #fff; background: rgba(239,68,68,.85); border: 0; }
 .btn.danger:disabled { opacity: .45; cursor: default; }
 .btn.big { width: 100%; padding: 15px; font-size: 1.05rem; margin-top: 8px; }
-.btn.sm { padding: 6px 10px; font-size: .82rem; border-radius: 10px; }
+.btn.sm { padding: 6px 10px; font-size: .82rem; border-radius: 10px; min-height: 44px; }   /* Q1-07 */
 .input { background: var(--chip); border: 1px solid var(--card-b); border-radius: 12px; padding: 10px 12px; min-width: 0; outline: none; }
 .input:focus { border-color: var(--accent); }
 
 .stepper { display: inline-flex; align-items: center; background: var(--chip); border: 1px solid var(--card-b); border-radius: 12px; }
-.stepper button { width: 40px; height: 38px; border: 0; background: none; font-size: 1.2rem; }
+.stepper button { width: 44px; height: 44px; border: 0; background: none; font-size: 1.2rem; }   /* Q1-07: #cntMinus / #cntPlus */
 .stepper output { min-width: 28px; text-align: center; font-weight: 750; }
 
 .filters { margin: 8px 0; border: 1px solid var(--card-b); border-radius: 14px; padding: 4px 12px; }
@@ -375,7 +379,8 @@ body.has-update .toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)
 .check-row { display: flex; gap: 10px; align-items: flex-start; font-size: .86rem; color: var(--muted); line-height: 1.4; }
 .check-row input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
 a { color: var(--link); }
-.link-btn { background: none; border: 0; color: var(--link); padding: 10px 0; font-size: .9rem; text-decoration: underline; }
+.link-btn { background: none; border: 0; color: var(--link); padding: 10px 0; font-size: .9rem; text-decoration: underline; min-height: 44px; }   /* Q1-07 */
+.warn-text { color: var(--warn-text); font-weight: 600; }   /* Q1-03: „nie zapisano na koncie” */
 .acct-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .avatar { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 1.3rem; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
 .sync-line { font-size: .88rem; margin: 6px 0; }

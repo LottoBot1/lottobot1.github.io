@@ -50,6 +50,7 @@
           <li><b>sesja logowania</b> (typer.auth…) – dołączana do każdego połączenia z bazą, żeby potwierdzić, że to Ty;</li>
           <li><b>kolejka zmian</b> (typer.queue) – zmiany w zakładach zrobione bez internetu, wysyłane, gdy połączenie wróci;</li>
           <li><b>zakłady konta</b> (lotto2.bets) – kopia zakładów z Twojego konta, żeby aplikacja działała też bez internetu;</li>
+          <li><b>zakłady nieprzyjęte przez serwer</b> (typer.rejected) – same identyfikatory zakładów, żeby oznaczyć je „nie zapisano na koncie”, oraz <b>błędne wpisy</b> (lotto2.bets.bad) – zakłady z nieczytelną datą lub liczbami (np. z importowanego pliku), odłożone, żeby nie psuły ekranu; nie są wysyłane;</li>
           <li><b>zestaw czekający na zalogowanie</b> (typer.pendingSave, najwyżej 7 dni) i <b>kod zaproszenia do grupy</b> (typer.pendingJoin, najwyżej 7 dni) – po zalogowaniu zestaw zapisuje się na koncie, a kod służy do dołączenia do grupy;</li>
           <li><b>adres powiadomień urządzenia</b> – gdy włączysz powiadomienia (punkt 7).</li>
         </ul>

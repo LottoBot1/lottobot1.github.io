@@ -54,7 +54,8 @@ jobs:
 
       - name: Sprawdzenie składni plików JS
         run: |
-          for f in app.js cloud.js time.js bilans.js systemy.js push.js config.js sw.js; do node --check "$f" && echo "OK $f" || exit 1; done
+          # Q1-09: wszystkie pliki *.js w katalogu głównym (nowy plik nie wymaga zmiany listy)
+          for f in *.js; do node --check "$f" && echo "OK $f" || exit 1; done
 
       - name: Testy logiki czasu w różnych strefach czasowych
         run: |

@@ -8,6 +8,7 @@
   const GAMES = { lotto: 'Lotto', lottoplus: 'Lotto Plus' };
   const TT = window.TyperTime;      // czas polski – time.js
   const TB = window.TyperBilans;    // bilans wydatków – bilans.js
+  const TZK = window.TyperZaklady;  // sprawdzanie zakładów z plików i z pamięci – zaklady.js (Q1-02)
   const DRAW_DAYS = TT.DRAW_DAYS;   // wtorek, czwartek, sobota (0 = niedziela)
   const DRAW_HOUR = TT.DRAW_HOUR;
   const PL = '(czas polski)';
@@ -119,6 +120,16 @@
     statsCache: {},
   };
   const saveBets = () => { store.set('lotto2.bets', state.bets); renderBadge(); };
+  // Q1-02: zapisany zakład ze złą datą albo złymi liczbami (np. z importu starszej wersji) psuł ekran Zakładów.
+  // Takie wpisy nie są wyświetlane ani wysyłane, ale też nie są kasowane – leżą osobno (lotto2.bets.bad).
+  (function separateBadBets() {
+    const { ok, bad } = TZK.splitStored(state.bets);
+    if (!bad.length) return;
+    const kept = store.get('lotto2.bets.bad', []);
+    if (!store.set('lotto2.bets.bad', [...(Array.isArray(kept) ? kept : []), ...bad])) { state.bets = ok; return; }
+    state.bets = ok; store.set('lotto2.bets', state.bets);
+    console.warn(`Pominięto ${bad.length} błędnych zakładów zapisanych na urządzeniu (lotto2.bets.bad).`);
+  })();
   const Cloud = window.Cloud || { enabled: false, user: null, push() {}, remove() {} };
 
   // ------------------------------------------------------------------ konto wymagane do zapisywania (Etap 4, krok 4)
@@ -538,7 +549,7 @@
 
   function renderSysResults() {
     const el = $('#sysResults'), r = state.sysResult;
-    if (state.sysBusy) { el.innerHTML = '<div class="card"><p class="hint">⏳ Układam system i sprawdzam gwarancję na wszystkich możliwych losowaniach…</p></div>'; return; }
+    if (state.sysBusy) { el.innerHTML = '<div class="card"><p class="hint">⏳ Układam system i sprawdzam układ na wszystkich możliwych losowaniach…</p></div>'; return; }
     if (!r) { el.innerHTML = ''; return; }
     if (r.error) { el.innerHTML = `<div class="card"><p class="hint">❌ ${esc(r.error)}</p></div>`; return; }
     const n = r.bets.length, c = sysCost(n), full = sysCost(r.full), tooBig = n > TS.MAX_BETS;
@@ -715,7 +726,7 @@
         <p class="hint">${risk}</p>
         <div class="row-gap"><button class="btn" id="guestExport">⬇️ Pobierz kopię</button></div>
       </div>
-      ${g.slice().sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, SHOW).map(b => betCard(b, true)).join('')}
+      ${g.filter(TZK.isValidStored).sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, SHOW).map(b => betCard(b, true)).join('')}
       ${n > SHOW ? `<p class="hint" style="text-align:center">Pokazano ${SHOW} z ${n}. Wszystkie są w kopii.</p>` : ''}`;
   }
 
@@ -762,7 +773,7 @@
       const hitSet = e.status === 'done' ? new Set([...(e.hl || []), ...(e.hp || [])]) : null;
       return `<div class="card bet${readonly ? ' readonly' : ''}" data-id="${id}">
         <div class="bet-top">
-          <div class="bet-info">${METHOD_LABEL[b.method] || esc(b.method)}${b.plus ? ' · z Plusem' : ''}${readonly && b.played ? ' · zagrany' : ''}<br>utworzony ${fmtDT(b.t)} ${PL}<br>losowanie ${dayName(e.date).slice(0, 3)}. ${fmtDate(e.date)}, ${DRAW_HOUR}:00 ${PL}</div>
+          <div class="bet-info">${METHOD_LABEL[b.method] || esc(b.method)}${b.plus ? ' · z Plusem' : ''}${readonly && b.played ? ' · zagrany' : ''}${!readonly && !b.synced && Cloud.isRejected?.(b.id) ? '<br><span class="warn-text">⚠️ nie zapisano na koncie – serwer odrzucił ten zakład</span>' : ''}<br>utworzony ${fmtDT(b.t)} ${PL}<br>losowanie ${dayName(e.date).slice(0, 3)}. ${fmtDate(e.date)}, ${DRAW_HOUR}:00 ${PL}</div>
           ${status}
         </div>
         ${balls(b.nums, 'sm', hitSet)}
@@ -788,7 +799,7 @@
       : sug ? `podpowiedź: stała wygrana za trójkę (${TB.fmtZl(sug)}) – możesz ją zmienić`
       : 'wpisz kwotę wygranej – wygrane za 4, 5 i 6 trafień (i w Plusie) są różne w każdym losowaniu';
     return `<div class="prize-row${own || sug ? '' : ' need'}">
-        <label>Wygrana <input type="text" inputmode="decimal" autocomplete="off" maxlength="14" data-prize="${b.id}" value="${value}" placeholder="kwota"> zł</label>
+        <label>Wygrana <input type="text" inputmode="decimal" autocomplete="off" maxlength="14" data-prize="${esc(b.id)}" value="${value}" placeholder="kwota"> zł</label>
         <span class="muted">${note}</span>
       </div>`;
   }
@@ -918,19 +929,22 @@
       const played = ['tak', 'true'].includes((r[ix('Zagrany')] || '').trim().toLowerCase());
       out.push({ id: uid(), t, nums: p.nums, method: met, base: typ === 'Lotto Plus' ? 'lottoplus' : 'lotto', plus: typ === 'Lotto Plus', played });
     });
-    return out;
+    return out;   // sprawdzane jeszcze raz w importFile (TZK.importList)
   }
 
   async function importFile(file) {
     const text = await file.text();
-    let incoming = [];
+    let incoming = [], invalid = 0;
     try {
+      // Q1-02: tylko zakłady z poprawną datą, 6 różnymi liczbami 1–49 i id 4–40 znaków; reszta = pominięte
+      let raw;
       if (/^\s*[{[]/.test(text)) {
         const j = JSON.parse(text);
-        incoming = (Array.isArray(j) ? j : j.bets || []).filter(b => Array.isArray(b.nums) && b.nums.length === 6 && b.t)
-          .map(b => ({ id: b.id || uid(), t: b.t, nums: b.nums.map(Number).sort((x, y) => x - y), method: b.method || 'import', base: b.base || 'lotto', plus: !!b.plus, played: !!b.played,
-            ...(b.prize != null && !Number.isNaN(TB.parsePrize(b.prize)) ? { prize: TB.parsePrize(b.prize) } : {}) }));
-      } else incoming = importOldCSV(text);
+        raw = Array.isArray(j) ? j : (j && Array.isArray(j.bets) ? j.bets : []);
+      } else raw = importOldCSV(text);
+      const r = TZK.importList(raw, uid, TB.parsePrize);
+      invalid = r.skipped;
+      incoming = r.bets;
     } catch (e) { $('#ioMsg').textContent = '❌ Nie rozpoznano pliku: ' + e.message; return; }
     const keys = new Set(state.bets.map(b => b.id)), sig = new Set(state.bets.map(b => b.t.slice(0, 16) + b.nums.join(',')));
     let added = 0;
@@ -947,7 +961,8 @@
     });
     state.bets.sort((a, b) => b.t.localeCompare(a.t));
     saveBets(); renderAll();
-    $('#ioMsg').textContent = `✓ Zaimportowano ${added} nowych zakładów (pominięto ${incoming.length - added} duplikatów).`;
+    $('#ioMsg').textContent = `✓ Zaimportowano ${added} nowych zakładów (pominięto ${incoming.length - added} duplikatów`
+      + (invalid ? `, ${invalid} ${plural(invalid, 'błędny zakład', 'błędne zakłady', 'błędnych zakładów')} – zła data, liczby albo identyfikator` : '') + ').';
   }
 
   async function shareBets() {
@@ -1030,7 +1045,7 @@
         <h2>Ustaw nowe hasło</h2>
         <form id="pwForm" class="form">
           ${TH.usernameField ? TH.usernameField(u.email) : ''}
-          ${TH.field(`name="pw" autocomplete="new-password" placeholder="Nowe hasło (min. ${TH.MIN_LENGTH} znaków)" required minlength="${TH.MIN_LENGTH}"`)}
+          ${TH.field(`name="pw" autocomplete="new-password" placeholder="Nowe hasło (min. ${TH.MIN_LENGTH} znaków)" aria-label="Nowe hasło" required minlength="${TH.MIN_LENGTH}"`)}
           <p class="hint">Hasło musi mieć co najmniej ${TH.MIN_LENGTH} znaków.</p>
           <button class="btn primary big">Zapisz hasło</button>
         </form><p id="acctMsg" class="acct-msg"></p>`;
@@ -1086,8 +1101,8 @@
         : reg ? 'Konto jest darmowe. Potrzebne jest do zapisywania zakładów: są wtedy bezpieczne, widoczne na telefonie i komputerze, a aplikacja sama sprawdza je po losowaniu.'
         : 'Zaloguj się, aby zapisywać zakłady i mieć je na wszystkich urządzeniach.'}</p>
       <form id="authForm" class="form">
-        <input class="input" type="email" name="email" autocomplete="email" placeholder="Adres e-mail" required>
-        ${reset ? '' : TH.field(`name="pw" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Hasło${reg ? ` (min. ${TH.MIN_LENGTH} znaków)` : ''}" required minlength="${reg ? TH.MIN_LENGTH : 1}"`)}
+        <input class="input" type="email" name="email" autocomplete="email" aria-label="Adres e-mail" placeholder="Adres e-mail" required>
+        ${reset ? '' : TH.field(`name="pw" autocomplete="${reg ? 'new-password' : 'current-password'}" aria-label="Hasło" placeholder="Hasło${reg ? ` (min. ${TH.MIN_LENGTH} znaków)` : ''}" required minlength="${reg ? TH.MIN_LENGTH : 1}"`)}
         ${reg ? `<p class="hint">Hasło musi mieć co najmniej ${TH.MIN_LENGTH} znaków.</p>` : ''}
         ${reg ? `<label class="check-row"><input type="checkbox" name="terms" required> <span>Mam ukończone 18 lat i akceptuję <a href="privacy.html" target="_blank">zasady prywatności</a>.</span></label>` : ''}
         <button class="btn primary big">${reset ? 'Wyślij link' : reg ? 'Załóż konto' : 'Zaloguj się'}</button>
@@ -1111,7 +1126,11 @@
     try {
       const merged = await Cloud.fullSync(state.bets);
       if (merged) { state.bets = merged; saveBets(); confirmGuestMoved(); renderAll(); }
-      if (!silent) toast('Zsynchronizowano ✓');
+      // Q1-03: zakłady odrzucone przez serwer zostają na urządzeniu z oznaczeniem – nie zakrywamy tego „✓”
+      // (przy cichej synchronizacji komunikat daje już kolejka: handlers.rejected)
+      const rej = state.bets.filter(b => !b.synced && Cloud.isRejected?.(b.id)).length;
+      if (rej && !silent) toast(`Nie zapisano na koncie ${ileN(rej, 'zakładu', 'zakładów', 'zakładów')} – są tylko na tym urządzeniu (oznaczone ⚠️).`);
+      else if (!silent) toast('Zsynchronizowano ✓');
     } catch (e) { if (!silent) toast(e.message); }
   }
 
@@ -1938,7 +1957,8 @@
       auth: onAuth,
       recovery: () => { acct.recovery = true; setView('account'); },
       // Q1-10: serwer odrzucił zmianę (np. limit zakładów) – mówimy o tym zamiast milczeć
-      rejected: (n, msg) => toast(`Nie zapisano na koncie ${ileN(n, 'zmiany', 'zmian', 'zmian')} w zakładach: ${msg}`),
+      rejected: (n, msg) => { toast(`Nie zapisano na koncie ${ileN(n, 'zmiany', 'zmian', 'zmian')} w zakładach: ${msg}`); if (state.view === 'bets') renderBets(); },
+      now,   // Q1-11: godzina zmiany (updated_at) z poprawionego zegara
       status: s => {
         acct.syncInfo = s;
         const line = $('#syncLine'); if (line) line.textContent = syncLabel();

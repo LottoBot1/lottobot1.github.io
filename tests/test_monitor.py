@@ -202,7 +202,7 @@ class Push(unittest.TestCase):
 
     def test_udane(self):
         ok = self.h(started_at="2026-11-19T22:10:00+00:00", finished_at="2026-11-19T22:10:20+00:00",
-                    attempts=1, has_error=False, users=5, sent=6, failed=0)
+                    attempts=1, has_error=False, failed=0)
         self.assertIsNone(M.push_problem(ok, at("2026-11-20T01:15:00Z")))
 
     def test_blad(self):
@@ -217,10 +217,21 @@ class Push(unittest.TestCase):
 
     def test_nieudane_wysylki(self):
         part = self.h(started_at="2026-11-19T22:10:00+00:00", finished_at="2026-11-19T22:10:20+00:00",
-                      attempts=1, has_error=False, users=5, sent=4, failed=2)
+                      attempts=1, has_error=False, failed=2)
         p = M.push_problem(part, at("2026-11-20T01:15:00Z"))
         self.assertIn("nieudane 2", p)
         self.assertIn("19.11.2026", p)
+
+    def test_informacja_bez_liczby_osob(self):
+        ok = self.h(started_at="2026-11-19T22:10:00+00:00", finished_at="2026-11-19T22:10:20+00:00",
+                    attempts=1, has_error=False, failed=0)
+        n = M.push_note(ok)
+        self.assertIn("19.11.2026", n)
+        self.assertIn("nieudane 0", n)
+        self.assertNotIn("osoby", n)
+        self.assertNotIn("None", n)
+        self.assertIsNone(M.push_note(self.h()))
+        self.assertIsNone(M.push_note(None))
 
     def test_stare_losowanie_i_brak_danych(self):
         self.assertIsNone(M.push_problem(self.h(), at("2026-11-24T22:00:00Z")))

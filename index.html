@@ -256,7 +256,7 @@
         <h2>Sprawdź kupon</h2>
         <p class="hint">Wpisz 6 liczb – sprawdzę ostatnie losowania i całą historię.</p>
         <div class="row-gap">
-          <input class="input" id="checkInput" inputmode="numeric" placeholder="np. 3 11 19 27 38 45">
+          <input class="input" id="checkInput" inputmode="numeric" aria-label="6 liczb z kuponu" placeholder="np. 3 11 19 27 38 45">
           <button class="btn primary" id="checkBtn">Sprawdź</button>
         </div>
         <div id="checkResult"></div>
@@ -290,7 +290,7 @@
           <input class="input" id="manDate" type="date" aria-label="Data losowania">
         </div>
         <div class="row-gap">
-          <input class="input" id="manNums" inputmode="numeric" placeholder="6 liczb, np. 1 7 14 17 20 27">
+          <input class="input" id="manNums" inputmode="numeric" aria-label="6 liczb wyniku losowania" placeholder="6 liczb, np. 1 7 14 17 20 27">
           <button class="btn primary" id="manAdd">Dodaj</button>
         </div>
         <div id="manMsg" class="hint"></div>
@@ -361,6 +361,7 @@
   <script src="haslo.js"></script>
   <script src="zmiany.js"></script>
   <script src="odmiana.js"></script>
+  <script src="zaklady.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

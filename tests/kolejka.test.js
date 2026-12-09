@@ -1,4 +1,5 @@
-// Testy kolejki zmian zakładów (cloud.js: push/remove/flush) – Q1-02 i Q1-10 z przeglądu 6.12.2026.
+// Testy kolejki zmian zakładów (cloud.js: push/remove/flush/fullSync) – Q1-02 i Q1-10 z przeglądu 6.12.2026,
+// Q1-03, Q1-05, Q1-11 z pełnego przeglądu 8.12.2026 (v2.9.20).
 // cloud.js działa w przeglądarce; tu uruchamiamy go w osobnym kontekście z atrapą Supabase i localStorage.
 // Uruchomienie: node --test tests/*.test.js
 'use strict';
@@ -16,6 +17,7 @@ function setup({ queue, reply } = {}) {
   const store = new Map();
   if (queue) store.set('typer.queue', JSON.stringify(queue));
   const calls = [];
+  const remote = new Map();                 // wiersze „na serwerze” (fullSync czyta je przez select)
   const localStorage = {
     getItem: k => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
@@ -29,7 +31,9 @@ function setup({ queue, reply } = {}) {
   };
   const qb = () => {
     const p = {};
-    p.upsert = rows => answer({ op: 'upsert', ids: rows.map(r => r.id), rows });
+    p.upsert = rows => answer({ op: 'upsert', ids: rows.map(r => r.id), rows })
+      .then(r => { if (!r.error) rows.forEach(row => remote.set(row.id, row)); return r; });
+    p.select = () => ({ order: () => ({ range: () => Promise.resolve({ data: [...remote.values()], error: null }) }) });
     p.delete = () => { const d = { eq: () => d, then: (a, b) => answer({ op: 'delete' }).then(a, b) }; return d; };
     return p;
   };
@@ -52,8 +56,8 @@ function setup({ queue, reply } = {}) {
   vm.runInContext(SRC, ctx);
   const rejected = [];
   return {
-    Cloud: ctx.window.Cloud, calls, rejected,
-    init: () => ctx.window.Cloud.init({ rejected: (n, msg) => rejected.push([n, msg]) }),
+    Cloud: ctx.window.Cloud, calls, rejected, remote, store,
+    init: (extra = {}) => ctx.window.Cloud.init({ rejected: (n, msg) => rejected.push([n, msg]), ...extra }),
     hold: () => { gate = []; },
     release: () => { const g = gate || []; gate = null; g.forEach(f => f()); },
     queue: () => JSON.parse(localStorage.getItem('typer.queue') || '[]'),
@@ -150,4 +154,77 @@ test('Q1-10: błąd sieci w trakcie wysyłki pojedynczej – niewysłane zostaj�
   await t.Cloud.flush();
   assert.deepEqual(t.queue().map(o => o.bet.id), ['ZLY', 'B']);
   assert.ok(n >= 3);
+});
+
+// ------------------------------------------------------------------ Q1-03: fullSync i zakłady odrzucone przez serwer
+const CHECK = { message: 'new row for relation "bets" violates check constraint "bets_nums_valid"', code: '23514', status: 400 };
+
+test('Q1-03: zakład odrzucony przez serwer nie znika po dwóch synchronizacjach i ma oznaczenie', async () => {
+  const t = setup({ reply: req => (req.op === 'upsert' && req.ids.includes('ZLY') ? { error: CHECK } : { error: null }) });
+  await t.init();
+  let local = [bet('ZLY'), bet('DOBRY')];
+  local = await t.Cloud.fullSync(local);
+  const zly1 = local.find(b => b.id === 'ZLY');
+  assert.ok(zly1, 'po 1. synchronizacji zakład jest na urządzeniu');
+  assert.ok(!zly1.synced, 'odrzucony – bez znacznika synced');
+  assert.equal(t.Cloud.isRejected('ZLY'), true, 'oznaczenie „nie zapisano na koncie”');
+  assert.equal(local.find(b => b.id === 'DOBRY').synced, true, 'przyjęty – synced');
+  local = await t.Cloud.fullSync(local);
+  assert.ok(local.find(b => b.id === 'ZLY'), 'po 2. synchronizacji zakład nadal jest na urządzeniu');
+  assert.ok(local.find(b => b.id === 'DOBRY'), 'przyjęty zakład też');
+  assert.ok(t.rejected.length >= 1, 'użytkownik dostał komunikat');
+  assert.match(t.rejected[0][1], /6 różnych liczb/, 'komunikat po polsku (Q1-05)');
+});
+
+test('Q1-03: brak sieci w czasie fullSync – nowy zakład zostaje bez synced i nie znika', async () => {
+  let offline = true;
+  const t = setup({ reply: req => (offline && req.op === 'upsert' ? { error: { message: 'Failed to fetch' } } : { error: null }) });
+  await t.init();
+  let local = await t.Cloud.fullSync([bet('N')]);
+  assert.ok(!local.find(b => b.id === 'N').synced);
+  assert.equal(t.Cloud.isRejected('N'), false, 'brak sieci to nie odrzucenie');
+  offline = false;
+  local = await t.Cloud.fullSync(local);
+  assert.equal(local.find(b => b.id === 'N').synced, true, 'po powrocie sieci zapisany');
+});
+
+test('Q1-03: zakład przyjęty po wcześniejszym odrzuceniu traci oznaczenie', async () => {
+  let reject = true;
+  const t = setup({ reply: req => (reject && req.op === 'upsert' ? { error: CHECK } : { error: null }) });
+  await t.init();
+  let local = await t.Cloud.fullSync([bet('X')]);
+  assert.equal(t.Cloud.isRejected('X'), true);
+  reject = false;
+  local = await t.Cloud.fullSync(local);
+  assert.equal(t.Cloud.isRejected('X'), false);
+  assert.equal(local.find(b => b.id === 'X').synced, true);
+});
+
+test('Q1-05: polskie komunikaty dla ograniczeń bets i ogólny tekst dla nieznanych błędów', async () => {
+  const msgs = {
+    A: { message: 'new row for relation "bets" violates check constraint "bets_id_check"', code: '23514', status: 400 },
+    B: { message: 'Some unknown english error', code: 'XX000', status: 400 },
+    C: { message: 'Limit 5000 zakładów na konto', code: 'P0001', status: 400 },
+    D: { message: 'invalid input syntax for type timestamp with time zone: "2026-13-45"', code: '22007', status: 400 },
+  };
+  for (const [id, err] of Object.entries(msgs)) {
+    const t = setup({ reply: () => ({ error: err }) });
+    await t.init();
+    t.Cloud.push(bet(id));
+    await t.Cloud.flush();
+    const m = t.rejected[0][1];
+    if (id === 'A') assert.match(m, /identyfikator/);
+    if (id === 'B') { assert.doesNotMatch(m, /english/); assert.match(m, /Serwer odrzucił/); }
+    if (id === 'C') assert.equal(m, 'Limit 5000 zakładów na konto');
+    if (id === 'D') assert.match(m, /data zakładu/);
+  }
+});
+
+test('Q1-11: updated_at z zegara aplikacji (poprawionego), nie z zegara urządzenia', async () => {
+  const t = setup();
+  await t.init({ now: () => new Date('2030-01-02T03:04:05.000Z') });
+  t.Cloud.push(bet('Z'));
+  await t.Cloud.flush();
+  const row = t.calls.find(c => c.op === 'upsert').rows[0];
+  assert.equal(row.updated_at, '2030-01-02T03:04:05.000Z');
 });

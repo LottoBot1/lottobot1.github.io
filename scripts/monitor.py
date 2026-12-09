@@ -164,9 +164,17 @@ def push_problem(h: dict | None, now: datetime) -> str | None:
     if not h.get("finished_at") and now - parse_ts(h["started_at"]) > timedelta(minutes=30):
         return f"Wysyłka powiadomień po losowaniu z {when} nie zakończyła się. {where}"
     if h.get("finished_at") and (h.get("failed") or 0) > 0:
-        return (f"Część powiadomień po losowaniu z {when} nie dotarła: nieudane {h.get('failed')}, "
-                f"wysłane {h.get('sent')}. {where}")
+        return f"Część powiadomień po losowaniu z {when} nie dotarła: nieudane {h.get('failed')}. {where}"
     return None
+
+
+def push_note(h: dict | None) -> str | None:
+    """Informacja do raportu po udanej wysyłce. push_health() od v2.9.20 nie podaje liczby osób
+    ani wysłanych powiadomień (Q1-08) – tylko czas, próby, nieudane i „był błąd”."""
+    if not h or not h.get("finished_at"):
+        return None
+    return (f"Powiadomienia po losowaniu z {fmt_pl(h['draw_date'])}: wysyłka zakończona "
+            f"(próby: {h.get('attempts')}, nieudane {h.get('failed') or 0}).")
 
 
 def workflow_problem(runs: list[dict]) -> str | None:
@@ -337,9 +345,8 @@ def main() -> int:
             p = push_problem(h, now)
             if p:
                 problems.append(p)
-            elif h and h.get("finished_at"):
-                notes.append(f"Powiadomienia po losowaniu z {fmt_pl(h['draw_date'])}: "
-                             f"osoby {h.get('users')}, wysłane {h.get('sent')}, nieudane {h.get('failed')}.")
+            elif push_note(h):
+                notes.append(push_note(h))
         except Exception as e:                       # noqa: BLE001
             notes.append(f"Nie udało się sprawdzić powiadomień po losowaniu ({e}).")
 
