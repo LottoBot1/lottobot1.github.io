@@ -251,14 +251,27 @@ class AssetLinks(unittest.TestCase):
     """Plik .well-known/assetlinks.json dla aplikacji Android (v2.9.21)."""
     J = "application/json; charset=utf-8"
 
-    def test_pusta_lista_bez_alarmu(self):
-        self.assertIsNone(M.assetlinks_problem(200, self.J, "[]\n"))
+    def body(self, package="pl.typer49.app", prints=None, relation="delegate_permission/common.handle_all_urls"):
+        return json.dumps([{"relation": [relation],
+                            "target": {"namespace": "android_app", "package_name": package,
+                                       "sha256_cert_fingerprints":
+                                           sorted(M.ANDROID_FINGERPRINTS) if prints is None else prints}}])
 
-    def test_lista_z_wpisem_bez_alarmu(self):
-        body = json.dumps([{"relation": ["delegate_permission/common.handle_all_urls"],
-                            "target": {"namespace": "android_app", "package_name": "pl.typer49.app",
-                                       "sha256_cert_fingerprints": ["AA:BB"]}}])
-        self.assertIsNone(M.assetlinks_problem(200, self.J, body))
+    def test_oba_odciski_bez_alarmu(self):
+        self.assertEqual(len(M.ANDROID_FINGERPRINTS), 2)
+        self.assertIsNone(M.assetlinks_problem(200, self.J, self.body()))
+
+    def test_pusta_lista_alarm(self):
+        self.assertIn("2 z 2", M.assetlinks_problem(200, self.J, "[]"))
+
+    def test_brak_jednego_odcisku_alarm(self):
+        p = M.assetlinks_problem(200, self.J, self.body(prints=sorted(M.ANDROID_FINGERPRINTS)[:1]))
+        self.assertIn("1 z 2", p)
+
+    def test_zly_pakiet_relacja_albo_ksztalt_alarm(self):
+        for b in (self.body(package="pl.inny.app"), self.body(relation="inna"), self.body(prints="AA:BB"),
+                  '[{"target": "x", "relation": null}]', "[{}]"):
+            self.assertIn("2 z 2", M.assetlinks_problem(200, self.J, b))
 
     def test_brak_pliku(self):
         p = M.assetlinks_problem(404, "text/html", "")

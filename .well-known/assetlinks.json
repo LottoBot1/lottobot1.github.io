@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "pl.typer49.app",
+      "sha256_cert_fingerprints": [
+        "D7:C1:DB:8D:99:FA:F4:A0:27:24:E3:BA:AC:86:74:91:0D:03:C7:28:97:0F:CB:5D:9B:F4:98:C3:37:3F:32:AF",
+        "CD:1A:3A:04:50:0D:71:69:7A:0D:CC:A0:33:C0:D6:CD:D3:D1:B1:EC:35:AA:8B:92:D2:AA:FC:67:04:95:A1:8B"
+      ]
+    }
+  }
+]

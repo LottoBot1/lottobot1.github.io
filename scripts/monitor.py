@@ -191,11 +191,17 @@ def workflow_problem(runs: list[dict]) -> str | None:
 
 
 ASSETLINKS = f"{SITE}/.well-known/assetlinks.json"
+ANDROID_PACKAGE = "pl.typer49.app"
+# Odciski SHA-256 (jawne): klucz podpisywania Google Play i klucz przesyłania. Zmiana klucza = zmiana tu i w assetlinks.json.
+ANDROID_FINGERPRINTS = frozenset({
+    "D7:C1:DB:8D:99:FA:F4:A0:27:24:E3:BA:AC:86:74:91:0D:03:C7:28:97:0F:CB:5D:9B:F4:98:C3:37:3F:32:AF",
+    "CD:1A:3A:04:50:0D:71:69:7A:0D:CC:A0:33:C0:D6:CD:D3:D1:B1:EC:35:AA:8B:92:D2:AA:FC:67:04:95:A1:8B",
+})
 
 
 def assetlinks_problem(status: int | None, content_type: str, body: str) -> str | None:
     """Digital Asset Links dla aplikacji Android (Etap 6): plik musi być dostępny (200), jako JSON
-    (application/json) i zawierać listę obiektów. Pusta lista jest poprawna (przed założeniem aplikacji w Play)."""
+    (application/json) i zawierać wpis aplikacji ANDROID_PACKAGE z oboma odciskami ANDROID_FINGERPRINTS."""
     where = f"Plik {ASSETLINKS}"
     if status != 200:
         return (f"{where} nie jest dostępny (HTTP {status}). Aplikacja z Google Play pokaże wtedy pasek adresu "
@@ -207,7 +213,20 @@ def assetlinks_problem(status: int | None, content_type: str, body: str) -> str 
     except ValueError:
         return f"{where} nie jest poprawnym JSON-em."
     if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
-        return f"{where} musi zawierać listę (np. [] albo [{{…}}])."
+        return f"{where} musi zawierać listę (np. [{{…}}])."
+    found: set[str] = set()
+    for entry in data:
+        target, relation = entry.get("target"), entry.get("relation")
+        if not isinstance(target, dict) or not isinstance(relation, list):
+            continue
+        prints = target.get("sha256_cert_fingerprints")
+        if (target.get("namespace") == "android_app" and target.get("package_name") == ANDROID_PACKAGE
+                and "delegate_permission/common.handle_all_urls" in relation and isinstance(prints, list)):
+            found.update(str(x).upper() for x in prints)
+    missing = ANDROID_FINGERPRINTS - found
+    if missing:
+        return (f"{where} nie potwierdza aplikacji {ANDROID_PACKAGE} (brakuje odcisków: {len(missing)} "
+                f"z {len(ANDROID_FINGERPRINTS)}). Aplikacja z Google Play pokaże wtedy pasek adresu.")
     return None
 
 
