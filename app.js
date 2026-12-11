@@ -685,7 +685,7 @@
     const suT = { arr: st.sumCnt, n: st.n };
     $('#sumBars').innerHTML = st.sumBins.map(([a, b], i) => bar(i === 0 ? `< 100` : i === st.sumBins.length - 1 ? `≥ 200` : `${a}–${b}`, st.sumCnt[i], suT)).join('');
     $('#pairs').innerHTML = !hasFeature('pairs')
-      ? '<button class="btn" data-goto="premium">👑 Odblokuj w Premium</button>'
+      ? '<button class="btn" data-goto="premium">Funkcja dodatkowa – szczegóły</button>'
       : st.topPairs.map(([a, b, c]) => `<div class="pair">${balls([a, b], 'xs')}<span class="muted">${c}×</span></div>`).join('');
     $('#heatDetail').textContent = 'Dotknij liczby, aby zobaczyć szczegóły.';
   }
@@ -1059,7 +1059,7 @@
           <div><b>${esc(nick || 'Bez pseudonimu')}</b><div class="muted">${esc(u.email)}</div></div>
         </div>
         <p class="sync-line" id="syncLine">${syncLabel()}</p>
-        <p class="sync-line">Plan: <b>${isPremium() ? '👑 Premium' : 'Darmowy'}</b>${beta() ? ' (darmowy w okresie testów)' : ''}${previewFree() ? ' (podgląd jako użytkownik darmowy)' : ''} · <a href="#premium">szczegóły</a></p>
+        <p class="sync-line">Plan: pełny dostęp – wszystkie funkcje bezpłatne${previewFree() ? ' (podgląd jako użytkownik darmowy)' : ''} · <a href="#premium">szczegóły</a></p>
         <p class="hint">Twoje zakłady (${state.bets.length}) są zapisane na koncie i widoczne na każdym urządzeniu, na którym się zalogujesz.</p>
         <button class="btn" id="syncNow">🔄 Synchronizuj teraz</button>
 
@@ -1138,7 +1138,7 @@
     renderAccountButton();
     if (user) {
       Cloud.getProfile().then(p => {
-        acct.profile = p; decoratePremium();
+        acct.profile = p;
         if (state.view === 'account') renderAccount();
       }).catch(() => {});
       loadGroups().then(() => { if (state.view === 'rank') renderRank(); });
@@ -1249,11 +1249,8 @@
     if (q || BENCH) history.replaceState(null, '', location.pathname + location.hash);
   } catch { /* brak dostępu do localStorage – podgląd po prostu nie działa */ }
   const previewFree = () => store.get(VIEW_KEY, null) === 'free';
-  const beta = () => !!CFG.betaAllPremium && !previewFree();
   const TIERS = Array.isArray(CFG.tiers) && CFG.tiers.length ? CFG.tiers : ['free', 'premium'];
   const FEATURE_TIER = CFG.featureTiers || {};
-  const TIER_NAME = { premium: 'Premium', premium_plus: 'Premium Plus' };
-  const tierName = t => TIER_NAME[t] || t;
   const tierLevel = t => Math.max(0, TIERS.indexOf(t));
   function userTier() {
     if (previewFree()) return TIERS[0];
@@ -1265,10 +1262,9 @@
   }
   /** Czy użytkownik ma funkcję (jej poziom z featureTiers ≤ poziom użytkownika). */
   function hasFeature(f) { return tierLevel(userTier()) >= tierLevel(FEATURE_TIER[f] || TIERS[0]); }
-  function isPremium() { return tierLevel(userTier()) > 0; }
   function requireFeature(f, what) {
     if (hasFeature(f)) return true;
-    toast(`👑 ${what} – funkcja ${tierName(FEATURE_TIER[f])}`);
+    toast(`${what} – funkcja dodatkowa`);
     setView('premium');
     return false;
   }
@@ -1277,40 +1273,8 @@
     el.hidden = !previewFree() && !previewGuest();
     const who = $('#previewWho'); if (who) who.textContent = previewGuest() ? 'gość (bez konta)' : 'użytkownik darmowy';
   }
-  function decoratePremium() {
-    $$('[data-premium]').forEach(el => {
-      if (!el.querySelector('.crown')) el.insertAdjacentHTML('beforeend', '<span class="crown" title="Premium">👑</span>');
-    });
-    const t = $('#premiumTeaser');
-    if (t) t.textContent = beta() ? 'W okresie testów wszystko za darmo 🎉' : isPremium() ? 'Masz aktywne Premium ✓' : 'Sprawdź, co zyskujesz';
-  }
-  const PREMIUM_FEATURES = [
-    ['Wyniki, odliczanie, sprawdzanie kuponów', '✓', '✓'],
-    ['Grupy znajomych', '✓', '✓'],
-    ['Synchronizacja między urządzeniami', '✓', '✓'],
-    ['Zestawy z generatora na raz', 'do 3', 'do 10'],
-    ['Aktywne (oczekujące) zakłady', 'do 10', 'bez limitu'],
-    ['Ważona częstość', '–', '✓'],
-    ['Statystyki z 250 / 500 / wszystkich losowań', '–', '✓'],
-    ['Mapa ważonej częstości, najczęstsze pary', '–', '✓'],
-    ['Powiadomienia po losowaniu', '✓', '✓'],
-    ['Bilans wydatków (odpowiedzialna gra)', '✓', '✓'],
-    ['Systemy skrócone (7–15 liczb; określona liczba trafień tylko wtedy, gdy wylosowane liczby są wśród wybranych)', '–', '✓'],
-    ['Bez reklam (gdy pojawią się reklamy)', '–', '✓'],
-  ];
   function renderPremium() {
-    const prem = isPremium();
-    $('#premiumBody').innerHTML = `
-      <h2>👑 Typer49 Premium</h2>
-      ${beta()
-        ? '<div class="alert ok">🎉 Trwają testy aplikacji – <b>wszystkie funkcje Premium są teraz darmowe</b> dla każdego. Płatna subskrypcja pojawi się po zakończeniu testów.</div>'
-        : prem ? '<div class="alert ok">✓ Masz aktywne Premium. Dziękujemy!</div>' : ''}
-      <table class="plan-table">
-        <tr><th></th><th>Darmowy</th><th>Premium</th></tr>
-        ${PREMIUM_FEATURES.map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
-      </table>
-      ${prem ? '' : '<button class="btn primary big" disabled>Kup Premium – wkrótce</button>'}
-      <p class="hint">Premium nie zwiększa szans wygranej – daje wygodniejsze narzędzia i wspiera rozwój aplikacji.</p>`;
+    $('#premiumBody').innerHTML = '<p>Wszystkie funkcje Typer49 są bezpłatne. Aplikacja nie zawiera reklam ani płatności.</p>';
   }
   function pendingCount() { return state.bets.filter(b => evalBet(b).status !== 'done').length; }
   function canAddBets(n = 1) {
@@ -1941,7 +1905,6 @@
   bindAccount();
   bindRank();
   bindPush();
-  decoratePremium();
   restoreAfterUpdate();
   prepareSystemWorker();
   const startView = location.hash.slice(1);

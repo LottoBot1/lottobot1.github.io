@@ -7,6 +7,9 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.23', date: '2026-12-11', items: [
+      'Drobne poprawki tekstów.',
+    ] },
     { v: '2.9.22', date: '2026-12-09', items: [
       'Polityka prywatności: jak usunąć konto bez aplikacji.',
     ] },

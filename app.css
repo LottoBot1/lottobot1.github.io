@@ -408,12 +408,8 @@ a { color: var(--link); }
 #rankGroup { max-width: 100%; text-overflow: ellipsis; }
 .group-item:first-child { border-top: 0; }
 .code { font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; background: var(--chip); padding: 2px 8px; border-radius: 6px; }
-.crown { font-size: .72rem; padding: 1px 6px; border-radius: 6px; background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #3b2300; font-weight: 800; margin-left: 4px; vertical-align: middle; }
 .premium-teaser { display: flex; align-items: center; justify-content: space-between; cursor: pointer; background: linear-gradient(135deg, rgba(251,191,36,.18), rgba(245,158,11,.06)), var(--card); }
 .premium-card { max-width: 560px; margin-left: auto; margin-right: auto; }
-.plan-table { width: 100%; border-collapse: collapse; font-size: .88rem; margin: 10px 0; }
-.plan-table th, .plan-table td { padding: 9px 6px; border-bottom: 1px solid var(--card-b); text-align: left; }
-.plan-table td:not(:first-child), .plan-table th:not(:first-child) { text-align: center; white-space: nowrap; }
 .locked { opacity: .55; }
 
 .check-block { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card-b); font-size: .9rem; }
