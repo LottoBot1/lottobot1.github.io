@@ -222,6 +222,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px; }
 /* ---------- chips / buttons ---------- */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
+#methodChips { flex-wrap: wrap; overflow-x: visible; }   /* UX-04: wszystkie metody widoczne (zawijanie) */
 .chip { flex: none; border: 1px solid var(--card-b); background: var(--chip); padding: 8px 14px; border-radius: 999px; font-size: .88rem; font-weight: 600; min-height: 44px; }
 .chip.active { background: linear-gradient(135deg, var(--accent), #5b8cff); border-color: transparent; color: #fff; }
 .pill { background: var(--chip); border: 1px solid var(--card-b); border-radius: 999px; padding: 3px 10px; font-size: .78rem; font-weight: 600; }

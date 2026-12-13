@@ -82,7 +82,9 @@ test('lista: poprawne numery od najnowszego, daty, 1–4 punkty; nie nowsza niż
 
 test('teksty neutralne: bez zakazanych słów', () => {
   const bad = /model|\bAI\b|gorąc|zimn|premium|reklam|wygra|szans|skuteczn|przewid|gwaranc|zagraj|rywaliz|najlepsz|wkrótce/i;
-  for (const e of Z.LIST) for (const t of e.items) assert.ok(!bad.test(t), `${e.v}: ${t}`);
+  // wyjątek: zastrzeżenie „nie zwiększa szans” (tekst wpisu 2.9.24 podany przez właściciela, P17) nie jest obietnicą
+  const ok = /nie zwiększa szans\b/gi;
+  for (const e of Z.LIST) for (const t of e.items) assert.ok(!bad.test(t.replace(ok, '')), `${e.v}: ${t}`);
 });
 
 test('podłączenie: plik przed app.js i offline; adres kontaktowy jak w zasadach prywatności', () => {

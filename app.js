@@ -104,7 +104,7 @@
     data: { lotto: null, lottoplus: null },   // {updated, draws:[{no,date,nums,manual}]}
     manual: store.get('lotto2.manual', { lotto: [], lottoplus: [] }),
     bets: store.get('lotto2.bets', []),
-    method: 'stat',
+    method: 'random',
     count: 3,
     range: 100,
     heatMode: 'freq',
@@ -184,7 +184,7 @@
           <li>👥 grupy ze znajomymi</li>
           <li>🔔 powiadomienia po losowaniu</li>
         </ul>
-        <p class="hint">Konto jest <b>darmowe</b>. Wystarczy adres e-mail i hasło. Bez konta nadal możesz korzystać ze statystyk, generatora i sprawdzania kuponu.</p>
+        <p class="hint">Konto jest <b>darmowe</b>. Wystarczy adres e-mail i hasło. Bez konta nadal możesz korzystać ze statystyk, generatora zestawów i sprawdzania kuponu.</p>
         ${down || buttons}
       </div>`;
   }
@@ -383,7 +383,7 @@
     return { status: 'done', date, target, L, P, hl, hp, best, plusMissing: b.plus && !P };
   }
 
-  const METHOD_LABEL = { stat: 'Statystyka', trend: 'Ważona częstość', random: 'Losowo', manual: 'Własne', system: 'System skrócony', ai: 'Import (stary program)', import: 'Import' };
+  const METHOD_LABEL = { stat: 'Według częstości', trend: 'Ważona częstość', random: 'Losowo', manual: 'Własne', system: 'System skrócony', ai: 'Import (stary program)', import: 'Import' };
 
   // ------------------------------------------------------------------ render: START
   function renderHome() {
@@ -436,7 +436,7 @@
         ${latest ? `<span>Rozliczone z ${fmtShort(latest.date)}: <b>${lastDone.length}</b></span>` : ''}
         ${lastDone.length ? `<span>Najwięcej trafień: <b>${best}</b></span>` : ''}
       </div>
-      ${state.bets.length ? '' : '<p class="hint">Nie masz jeszcze zakładów – przejdź do Generatora.</p>'}`;
+      ${state.bets.length ? '' : '<p class="hint">Nie masz jeszcze zakładów – przejdź do zakładki Zestawy.</p>'}`;
   }
 
   function tickCountdown() {
@@ -450,11 +450,11 @@
 
   // ------------------------------------------------------------------ render: GENERATOR
   const METHOD_HINT = {
-    stat: '2 liczby najczęstsze, 2 najrzadsze w wybranym okresie i 2 losowe, z filtrami. To nie zwiększa szansy wygranej.',
+    stat: 'Liczby dobierane według tego, jak często padały w przeszłości. To tylko inny sposób wyboru – nie zwiększa szans. Każda kombinacja ma takie samo prawdopodobieństwo wylosowania.',
     trend: 'Liczby ważone częstością z ostatnich 300 losowań (nowsze ważą więcej) i przerwą od ostatniego wystąpienia. Opisuje przeszłość, nie przewiduje wyników.',
     random: 'Czysty przypadek – matematycznie tak samo dobry jak każda inna metoda. Filtry nadal działają.',
     manual: 'Zaznacz własne liczby i kliknij „Zapisz zakład”, żeby aplikacja go sprawdziła po losowaniu.',
-    system: 'System skrócony: wybierasz 7–15 liczb, a aplikacja układa z nich mniej zakładów niż system pełny, z gwarancją mniejszej wygranej, gdy część wylosowanych liczb będzie wśród Twoich.',
+    system: 'System skrócony: wybierasz 7–15 liczb, a aplikacja układa z nich mniej zestawów niż system pełny, z gwarancją mniejszej wygranej, gdy część wylosowanych liczb będzie wśród Twoich.',
   };
 
   function renderGen() {
@@ -502,7 +502,7 @@
   const TS = window.TyperSystemy;
   const SYS_CONFIRM_GR = 100 * 100;   // system droższy niż 100 zł → okno z potwierdzeniem
   const HITS_WORD = { 3: '3 trafienia (trójkę)', 4: '4 trafienia (czwórkę)', 5: '5 trafień (piątkę)' };
-  const guarText = (m, k) => `Gwarancja ${m} z ${k}: jeśli ${k} ${plural(k, 'wylosowana liczba', 'wylosowane liczby', 'wylosowanych liczb')} ${k >= 5 ? 'będzie' : 'będą'} wśród wybranych, co najmniej jeden zakład ma ${HITS_WORD[m]}. Gdy trafisz mniej z wybranych, gwarancji nie ma.`;
+  const guarText = (m, k) => `Gwarancja ${m} z ${k}: jeśli ${k} ${plural(k, 'wylosowana liczba', 'wylosowane liczby', 'wylosowanych liczb')} ${k >= 5 ? 'będzie' : 'będą'} wśród wybranych, co najmniej jeden zestaw ma ${HITS_WORD[m]}. Gdy trafisz mniej z wybranych, gwarancji nie ma.`;
   const fmtSecs = (ms, short = false) => ms < 100 ? (short ? '<0,1 s' : 'poniżej 0,1 s') : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
   const sysGuar = () => { const [m, k] = state.sysGuar.split('-').map(Number); return { m, k }; };
 
@@ -558,16 +558,16 @@
       <div class="sys-cost${c.total > SYS_CONFIRM_GR ? ' high' : ''}">
         <span class="muted">Koszt systemu${c.plus ? ' (z Plusem)' : ''}</span>
         <b>${TB.fmtZl(c.total)}</b>
-        <span>${n} ${plural(n, 'zakład', 'zakłady', 'zakładów')} × ${TB.fmtZl(c.each)} · losowanie ${dayName(c.next.date)} ${fmtShort(c.next.date)}</span>
+        <span>${n} ${plural(n, 'zestaw', 'zestawy', 'zestawów')} × ${TB.fmtZl(c.each)} · losowanie ${dayName(c.next.date)} ${fmtShort(c.next.date)}</span>
       </div>
-      <p class="hint">Dla porównania system pełny z ${r.v} liczb: ${r.full} ${plural(r.full, 'zakład', 'zakłady', 'zakładów')} = ${TB.fmtZl(full.total)}.</p>
+      <p class="hint">Dla porównania system pełny z ${r.v} liczb: ${r.full} ${plural(r.full, 'zestaw', 'zestawy', 'zestawów')} = ${TB.fmtZl(full.total)}.</p>
       <p class="hint">${guarText(r.m, r.k)}</p>
       ${tooBig
-        ? `<div class="alert">Ten system ma ${ileN(n, 'zakład', 'zakłady', 'zakładów')} – więcej niż limit ${TS.MAX_BETS}. Wybierz mniej liczb albo słabszą gwarancję.</div>`
+        ? `<div class="alert">Ten system ma ${ileN(n, 'zestaw', 'zestawy', 'zestawów')} – więcej niż limit ${TS.MAX_BETS}. Wybierz mniej liczb albo słabszą gwarancję.</div>`
         : `<button class="btn primary big" id="sysSave" ${r.saved ? 'disabled' : ''}>${r.saved ? 'Zapisano ✓' : `Zapisz wszystkie zakłady (${n})`}</button>`}
       <p class="hint resp">⚠️ System skrócony nie zwiększa szansy na wygraną w przeliczeniu na wydaną złotówkę. Daje tylko pewność mniejszej wygranej, gdy wylosowane liczby znajdą się wśród Twoich. 🔞 Gra tylko dla osób pełnoletnich.</p>
       <p class="hint">Policzono w ${fmtSecs(r.wall)}.</p>
-      <details class="sys-list"${n <= 20 ? ' open' : ''}><summary>Zakłady do przepisania na kupony (${n})</summary>
+      <details class="sys-list"${n <= 20 ? ' open' : ''}><summary>Zestawy do przepisania na kupony (${n})</summary>
         ${r.bets.map((b, i) => `<div class="gen-item"><span class="muted sys-no">${i + 1}.</span>${balls(b, 'sm')}</div>`).join('')}
       </details>
     </div>`;
@@ -607,7 +607,7 @@
     if (c.total > SYS_CONFIRM_GR) {
       const ok = await askConfirm('Potwierdź koszt systemu', `
         <p class="modal-amount">${TB.fmtZl(c.total)}</p>
-        <p>${n} ${plural(n, 'zakład', 'zakłady', 'zakładów')} × ${TB.fmtZl(c.each)}${c.plus ? ' (z Plusem)' : ''} na losowanie ${dayName(c.next.date)} ${fmtShort(c.next.date)}.</p>
+        <p>${n} ${plural(n, 'zestaw', 'zestawy', 'zestawów')} × ${TB.fmtZl(c.each)}${c.plus ? ' (z Plusem)' : ''} na losowanie ${dayName(c.next.date)} ${fmtShort(c.next.date)}.</p>
         <p class="hint">🔞 Graj odpowiedzialnie: ustal z góry kwotę na grę i nie próbuj odgrywać strat. Żaden system nie zwiększa szansy na wygraną w przeliczeniu na wydaną złotówkę.</p>`,
         `Tak, zapisz za ${TB.fmtZl(c.total)}`);
       if (!ok) return;
@@ -750,7 +750,7 @@
     renderBilans();
 
     if (!list.length) {
-      $('#betList').innerHTML = `<div class="card empty">${state.bets.length ? 'Brak zakładów dla tego filtra.' : 'Brak zakładów. Wygeneruj je w zakładce Generator albo zaimportuj ze starego programu (Więcej → Importuj).'}</div>`;
+      $('#betList').innerHTML = `<div class="card empty">${state.bets.length ? 'Brak zakładów dla tego filtra.' : 'Brak zakładów. Wylosuj zestawy w zakładce Zestawy i zapisz je albo zaimportuj ze starego programu (Więcej → Importuj).'}</div>`;
       return;
     }
     const SHOW = 60;
@@ -1026,7 +1026,7 @@
       return;
     }
     if (!Cloud.enabled) {
-      el.innerHTML = '<h2>Konto</h2><p class="hint">Logowanie chwilowo nie działa (brak połączenia z serwerem kont). Spróbuj później – statystyki, generator i sprawdzanie kuponu działają normalnie.</p>';
+      el.innerHTML = '<h2>Konto</h2><p class="hint">Logowanie chwilowo nie działa (brak połączenia z serwerem kont). Spróbuj później – statystyki, generator zestawów i sprawdzanie kuponu działają normalnie.</p>';
       return;
     }
     if (acct.recovery && u && acct.pwCode) {           // A7: Supabase prosi o kod z e-maila przed zmianą hasła
