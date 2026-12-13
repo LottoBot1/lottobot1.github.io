@@ -172,8 +172,12 @@ jobs:
           # Pliki i katalogi z kropką (np. .gitignore) nie trafiają na stronę – poza .well-known
           # (assetlinks.json: Digital Asset Links dla aplikacji Android, v2.9.21).
           find _site -mindepth 1 -name '.*' ! -name '.well-known' -prune -exec rm -rf {} +
+          # Pliki *.md (CLAUDE.md, README.md i inne) to dokumentacja repozytorium – nie trafiają na stronę
+          # (Strażnik sprawdza, że https://typer49.pl/CLAUDE.md zwraca 404).
+          find _site -type f -name '*.md' -delete
           git archive origin/main data | tar -x -C _site
           [ -f _site/.well-known/assetlinks.json ] || echo "::warning::Brak .well-known/assetlinks.json w publikowanej stronie."
+          if [ -n "$(find _site -type f -name '*.md' -print -quit)" ]; then echo "::error::W publikowanej stronie zostały pliki .md."; exit 1; fi
           echo "Kod: $(git rev-parse --short "$CODE") · wyniki: $(git rev-parse --short origin/main)"
           if [ "$TEST_RESULT" = "success" ]; then
             git push -q -f origin "$GITHUB_SHA:refs/heads/last-good"

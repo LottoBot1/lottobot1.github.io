@@ -230,6 +230,17 @@ def assetlinks_problem(status: int | None, content_type: str, body: str) -> str 
     return None
 
 
+DOCS_URL = f"{SITE}/CLAUDE.md"
+
+
+def docs_problem(status: int | None) -> str | None:
+    """Pliki *.md (dokumentacja repozytorium) nie są publikowane na stronie: CLAUDE.md musi dawać 404."""
+    if status == 404:
+        return None
+    return (f"Plik {DOCS_URL} powinien zwracać 404, a zwraca HTTP {status}. Dokumentacja repozytorium (*.md) "
+            f"trafiła na stronę – sprawdź krok „Złóż stronę” w automacie publikacji.")
+
+
 def fetch_text(url: str, timeout: int = 30) -> tuple[int | None, str, str]:
     """(kod HTTP, Content-Type, treść); błąd HTTP nie jest wyjątkiem."""
     req = urllib.request.Request(url, headers={"User-Agent": "typer49-monitor", "Cache-Control": "no-cache"})
@@ -368,6 +379,14 @@ def main() -> int:
             problems.append(p)
     except Exception as e:                           # noqa: BLE001
         notes.append(f"Nie udało się sprawdzić {ASSETLINKS} ({e}).")
+
+    # 1b. Dokumentacja repozytorium (*.md) nie może być na stronie
+    try:
+        p = docs_problem(fetch_text(DOCS_URL)[0])
+        if p:
+            problems.append(p)
+    except Exception as e:                           # noqa: BLE001
+        notes.append(f"Nie udało się sprawdzić {DOCS_URL} ({e}).")
 
     # 2. automat wyników
     try:

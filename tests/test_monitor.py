@@ -296,5 +296,25 @@ class AssetLinks(unittest.TestCase):
         self.assertIsNone(M.assetlinks_problem(200, self.J, body))
 
 
+class DocsTest(unittest.TestCase):
+    """Pliki *.md nie są publikowane na stronie – CLAUDE.md musi zwracać 404."""
+
+    def test_404_bez_alarmu(self):
+        self.assertIsNone(M.docs_problem(404))
+
+    def test_plik_dostepny_alarm(self):
+        p = M.docs_problem(200)
+        self.assertIn("CLAUDE.md", p)
+        self.assertIn("HTTP 200", p)
+
+    def test_inny_kod_alarm(self):
+        self.assertIn("HTTP 500", M.docs_problem(500))
+        self.assertIn("HTTP None", M.docs_problem(None))
+
+    def test_automat_usuwa_pliki_md(self):
+        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "update-data.yml").read_text(encoding="utf-8")
+        self.assertIn("find _site -type f -name '*.md' -delete", wf)
+
+
 if __name__ == "__main__":
     unittest.main()
