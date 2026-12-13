@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -158,6 +159,81 @@ class RepoTest(unittest.TestCase):
         self.git("add", "b.js")
         self.git("commit", "-q", "-m", "zly")
         self.assertIn("b.js", G.decyzja("git push origin HEAD", self.d))
+
+
+class KatalogIBledyTest(unittest.TestCase):
+    """cd w poleceniu (Git Bash na Windows: /c/...) i blokada przy błędzie sprawdzania."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="typer49-hooki-cd-")
+        for a in (("init", "-q"), ("config", "user.name", "t"), ("config", "user.email", "t@example.invalid")):
+            subprocess.run(["git", *a], cwd=self.d, capture_output=True, check=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def sciezka_bash(self):
+        p = Path(self.d).resolve().as_posix()
+        return f"/{p[0].lower()}{p[2:]}" if os.name == "nt" and p[1] == ":" else p
+
+    def test_katalog_msys_na_windows(self):
+        old = G.os.name
+        try:
+            G.os.name = "nt"
+            self.assertTrue(G.katalog("C:\\x", "/d/Projekty/repo").replace("\\", "/").startswith("D:/Projekty/repo"))
+        finally:
+            G.os.name = old
+        self.assertIsNone(G.katalog("C:\\x", "$S"))
+        self.assertIsNone(G.katalog("C:\\x", "-"))
+        self.assertIsNone(G.katalog(None, "repo"))
+
+    def test_cd_na_repo_sprawdza_commit(self):
+        Path(self.d, "a.js").write_text("k = '" + FAKE["stripe"] + "'\n", encoding="utf-8")
+        subprocess.run(["git", "add", "a.js"], cwd=self.d, check=True)
+        powod = G.decyzja(f"cd {self.sciezka_bash()}; git switch -q main && git commit -m x", str(ROOT))
+        self.assertIn("a.js", powod)
+
+    def test_cd_i_push_bez_bledu(self):
+        Path(self.d, "a.js").write_text("ok\n", encoding="utf-8")
+        subprocess.run(["git", "add", "a.js"], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "ok"], cwd=self.d, check=True)
+        self.assertIsNone(G.decyzja(f"cd {self.sciezka_bash()}; git merge --ff-only x && git push origin HEAD", str(ROOT)))
+
+    def test_blad_sprawdzania_blokuje(self):
+        for cmd in ("cd /nie/ma/takiego/katalogu && git push origin main", "cd $S && git commit -m x",
+                    "git push origin galaz-ktorej-nie-ma"):
+            with self.subTest(cmd=cmd):
+                with self.assertRaises(G.BladSprawdzania):
+                    G.decyzja(cmd, self.d)
+
+    def test_blad_sprawdzania_kod_2(self):
+        payload = json.dumps({"tool_input": {"command": "cd $S && git push origin main"}, "cwd": self.d})
+        r = subprocess.run([sys.executable, str(HOOKS / "straz_git.py")], input=payload.encode(), capture_output=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("nie udało się sprawdzić", r.stderr.decode("utf-8"))
+
+    def test_przekierowania_nie_sa_galeziami(self):
+        self.assertEqual(G.tokens("git push origin main 2>&1"), ["git", "push", "origin", "main"])
+        self.assertEqual(G.tokens("git log > out.txt"), ["git", "log"])
+        self.assertEqual(G.tokens("git log >out.txt 2>/dev/null"), ["git", "log"])
+        self.assertEqual(G.tokens("git commit -F - < msg.txt"), ["git", "commit", "-F", "-"])
+        Path(self.d, "a.js").write_text("ok\n", encoding="utf-8")
+        subprocess.run(["git", "add", "a.js"], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "ok"], cwd=self.d, check=True)
+        self.assertIsNone(G.decyzja("git push origin HEAD 2>&1 | tail -1", self.d))
+
+    def test_push_po_merge_sprawdza_scalana_galaz(self):
+        run = lambda *a: subprocess.run(["git", *a], cwd=self.d, capture_output=True, check=True)
+        Path(self.d, "a.js").write_text("ok\n", encoding="utf-8")
+        run("add", "a.js"); run("commit", "-q", "-m", "ok"); run("branch", "-M", "main")
+        run("switch", "-q", "-c", "robocza")
+        Path(self.d, "b.js").write_text("x = '" + FAKE["aws"] + "'\n", encoding="utf-8")
+        run("add", "b.js"); run("commit", "-q", "-m", "zly"); run("switch", "-q", "main")
+        # w chwili hooka main nie ma jeszcze commita z sekretem – sprawdzana jest też gałąź „robocza”
+        self.assertIn("b.js", G.decyzja("git merge --ff-only robocza && git push origin main", self.d))
+
+    def test_cd_bez_git_commit_nie_blokuje(self):
+        self.assertIsNone(G.decyzja("cd $S && git status && node --test", self.d))
 
 
 class PlikiKrytyczneTest(unittest.TestCase):

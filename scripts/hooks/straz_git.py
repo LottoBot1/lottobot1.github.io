@@ -93,16 +93,56 @@ def skanuj_diff(diff: str) -> list[tuple[str, str]]:
     return found
 
 
-def git(cwd: str, *args: str) -> str:
+class BladSprawdzania(Exception):
+    """Nie da się sprawdzić commita/pusha – hook blokuje (kod 2), zamiast przepuszczać."""
+
+
+def git(cwd: str | None, *args: str, wymagane: bool = True) -> str:
+    if not cwd or not os.path.isdir(cwd):
+        raise BladSprawdzania(f"nie znaleziono katalogu repozytorium ({cwd or 'nieznany'})")
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=8)
-    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    if r.returncode != 0:
+        if not wymagane:
+            return ""
+        raise BladSprawdzania(f"git {args[0]} zakończył się błędem ({r.returncode})")
+    return r.stdout.decode("utf-8", "replace")
+
+
+MSYS = re.compile(r"^/([A-Za-z])(?:/|$)")
+
+
+def katalog(cur: str | None, arg: str) -> str | None:
+    """Katalog po „cd arg” (Git Bash: /c/... → C:/...); None, gdy nie da się go ustalić (zmienne, „cd -”)."""
+    if cur is None or not arg or arg == "-" or "$" in arg or "%" in arg:
+        return None
+    arg = os.path.expanduser(arg)
+    if os.name == "nt":
+        m = MSYS.match(arg)
+        if m:
+            arg = f"{m.group(1).upper()}:/" + arg[m.end():]
+    return os.path.normpath(os.path.join(cur, arg))
+
+
+REDIR = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+)?(.*)$")
 
 
 def tokens(segment: str) -> list[str]:
+    """Słowa polecenia bez przekierowań (2>&1, >plik, < plik, &>/dev/null)."""
     try:
-        return shlex.split(segment, posix=True)
+        tok = shlex.split(segment, posix=True)
     except ValueError:
-        return segment.split()
+        tok = segment.split()
+    out, skip = [], False
+    for t in tok:
+        if skip:
+            skip = False
+            continue
+        m = REDIR.match(t)
+        if m:
+            skip = not m.group(1) and not t.endswith(tuple("0123456789"))   # „> plik” – cel w następnym słowie
+            continue
+        out.append(t)
+    return out
 
 
 def git_cmd(tok: list[str]) -> tuple[str | None, list[str], str | None]:
@@ -142,7 +182,7 @@ def zawsze_blokuj(sub: str, args: list[str]) -> str | None:
     return None
 
 
-def zakres_push(cwd: str, args: list[str]) -> list[str]:
+def zakres_push(cwd: str, args: list[str], scalone: list[str] | None = None) -> list[str]:
     """Argumenty dla git log: commity wysyłane tym pushem, których nie ma na zdalnym."""
     if "--delete" in args or krotkie(args, "d"):
         return []
@@ -153,7 +193,8 @@ def zakres_push(cwd: str, args: list[str]) -> list[str]:
     else:
         srcs = [r.split(":", 1)[0] or "HEAD" for r in pos[1:]] or ["HEAD"]
         srcs = [s for s in srcs if s]
-    return [*srcs, "--not", f"--remotes={remote}"]
+    # gałęzie scalane wcześniej w tym samym poleceniu (git merge X && git push) – też sprawdzane
+    return [*srcs, *(scalone or []), "--not", f"--remotes={remote}"]
 
 
 def nowe_pliki(cwd: str) -> list[tuple[str, str]]:
@@ -188,6 +229,8 @@ def sprawdz_commit(cwd: str, args: list[str], add_przed: bool) -> list[tuple[str
             found.append((path, kind))
     found += skanuj_diff(git(cwd, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff"))
     if add_przed or krotkie(args, "a") or "--all" in args:
+        if not git(cwd, "rev-parse", "--verify", "-q", "HEAD", wymagane=False):   # repo bez commitów
+            return found + nowe_pliki(cwd)
         for path in git(cwd, "diff", "HEAD", "--name-only", "--diff-filter=ACMR").splitlines():
             kind = zly_plik(path)
             if kind:
@@ -197,8 +240,10 @@ def sprawdz_commit(cwd: str, args: list[str], add_przed: bool) -> list[tuple[str
     return found
 
 
-def sprawdz_push(cwd: str, args: list[str]) -> list[tuple[str, str]]:
-    rng = zakres_push(cwd, args)
+def sprawdz_push(cwd: str, args: list[str], scalone: list[str] | None = None) -> list[tuple[str, str]]:
+    # scalana gałąź, której nie ma, i tak zatrzyma git merge (&&) – nie blokujemy z jej powodu
+    scalone = [s for s in (scalone or []) if git(cwd, "rev-parse", "--verify", "-q", s, wymagane=False)]
+    rng = zakres_push(cwd, args, scalone)
     if not rng:
         return []
     found = []
@@ -212,25 +257,27 @@ def sprawdz_push(cwd: str, args: list[str]) -> list[tuple[str, str]]:
 
 def decyzja(command: str, cwd: str) -> str | None:
     """Powód blokady albo None (przepuść)."""
-    cur, add_przed = cwd, False
+    cur, add_przed, scalone = cwd, False, []
     for seg in SEP.split(command):
         tok = tokens(seg.strip())
         if not tok:
             continue
-        if tok[0].lower() in ("cd", "set-location", "pushd") and len(tok) > 1:
-            cur = os.path.join(cur, os.path.expanduser(tok[-1]))
+        if tok[0].lower() in ("cd", "set-location", "pushd", "sl"):
+            cur = katalog(cur, tok[-1]) if len(tok) > 1 else None
             continue
         sub, args, cdir = git_cmd(tok)
         if not sub:
             continue
-        where = os.path.join(cur, cdir) if cdir else cur
+        where = katalog(cur, cdir) if cdir else cur
         powod = zawsze_blokuj(sub, args)
         if powod:
             return powod
         if sub == "add":
             add_przed = True
+        elif sub == "merge":
+            scalone += [a for a in args if not a.startswith("-")][-1:]
         elif sub in ("commit", "push"):
-            found = sprawdz_commit(where, args, add_przed) if sub == "commit" else sprawdz_push(where, args)
+            found = sprawdz_commit(where, args, add_przed) if sub == "commit" else sprawdz_push(where, args, scalone)
             if found:
                 lista = "; ".join(f"{p}: {k}" for p, k in found[:5])
                 more = f" (i {len(found) - 5} więcej)" if len(found) > 5 else ""
@@ -251,9 +298,10 @@ def main() -> int:
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
         powod = decyzja(command, cwd)
-    except (OSError, subprocess.SubprocessError) as e:
-        sys.stderr.write(f"straz_git: nie udało się sprawdzić ({type(e).__name__})\n")
-        return 1                      # błąd hooka nie blokuje
+    except Exception as e:            # noqa: BLE001 – błąd sprawdzania commita/pusha = blokada
+        opis = str(e) if isinstance(e, BladSprawdzania) else type(e).__name__
+        powod = (f"nie udało się sprawdzić zmian przed git commit / git push ({opis}). "
+                 f"Uruchom polecenie git osobno, w katalogu repozytorium (bez cd ze zmiennymi).")
     if powod:
         sys.stderr.reconfigure(encoding="utf-8")
         sys.stderr.write(f"Strażnik git: {powod}\n")
