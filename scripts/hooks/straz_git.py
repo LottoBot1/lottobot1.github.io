@@ -111,15 +111,19 @@ def git(cwd: str | None, *args: str, wymagane: bool = True) -> str:
 MSYS = re.compile(r"^/([A-Za-z])(?:/|$)")
 
 
+def msys_na_windows(arg: str) -> str:
+    """Ścieżka Git Bash /c/Users/... → C:/Users/... (inne bez zmian)."""
+    m = MSYS.match(arg)
+    return f"{m.group(1).upper()}:/" + arg[m.end():] if m else arg
+
+
 def katalog(cur: str | None, arg: str) -> str | None:
     """Katalog po „cd arg” (Git Bash: /c/... → C:/...); None, gdy nie da się go ustalić (zmienne, „cd -”)."""
     if cur is None or not arg or arg == "-" or "$" in arg or "%" in arg:
         return None
     arg = os.path.expanduser(arg)
     if os.name == "nt":
-        m = MSYS.match(arg)
-        if m:
-            arg = f"{m.group(1).upper()}:/" + arg[m.end():]
+        arg = msys_na_windows(arg)
     return os.path.normpath(os.path.join(cur, arg))
 
 

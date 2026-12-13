@@ -177,12 +177,12 @@ class KatalogIBledyTest(unittest.TestCase):
         return f"/{p[0].lower()}{p[2:]}" if os.name == "nt" and p[1] == ":" else p
 
     def test_katalog_msys_na_windows(self):
-        old = G.os.name
-        try:
-            G.os.name = "nt"
+        self.assertEqual(G.msys_na_windows("/d/Projekty/repo"), "D:/Projekty/repo")
+        self.assertEqual(G.msys_na_windows("/c"), "C:/")
+        self.assertEqual(G.msys_na_windows("/tmp/x"), "/tmp/x")
+        self.assertEqual(G.msys_na_windows("repo"), "repo")
+        if os.name == "nt":
             self.assertTrue(G.katalog("C:\\x", "/d/Projekty/repo").replace("\\", "/").startswith("D:/Projekty/repo"))
-        finally:
-            G.os.name = old
         self.assertIsNone(G.katalog("C:\\x", "$S"))
         self.assertIsNone(G.katalog("C:\\x", "-"))
         self.assertIsNone(G.katalog(None, "repo"))
