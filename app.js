@@ -1143,9 +1143,10 @@
         if (state.view === 'account') renderAccount();
       }).catch(() => {});
       loadGroups().then(() => { if (state.view === 'rank') renderRank(); });
-      const join = TD.pendingJoin(store.get(PENDING_JOIN, null), now().getTime());
+      const joinRaw = store.get(PENDING_JOIN, null), join = TD.pendingJoin(joinRaw, now().getTime());
       localStorage.removeItem(PENDING_JOIN);
-      if (join) tryJoin(join);
+      // v2.9.25: bez akceptacji zasad (Anuluj / brak sieci) zaproszenie czeka dalej (najwyżej 7 dni)
+      if (join) tryJoin(join).then(ok => { if (!ok) { store.set(PENDING_JOIN, joinRaw); toast(TGR.MSG_RULES_NEEDED); } });
       if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
         // Zakłady gościa nie trafiają na konto automatycznie – leżą osobno (guestBets), przeniesienie tylko przyciskiem.
         const owner = store.get(OWNER_KEY, null);
@@ -1226,7 +1227,7 @@
       });
       if (f.id === 'nickForm') withBusy(btn, async () => {
         const nick = f.nick.value.trim();
-        if (nick && !(await ensureRules())) { setAcctMsg(TGR.MSG_RULES_NEEDED); return; }
+        if (nick) { const r = await ensureRules(); if (!r) { if (r === false) setAcctMsg(TGR.MSG_RULES_NEEDED); return; } }
         await Cloud.setNick(nick); acct.profile = { ...(acct.profile || {}), nick }; renderAccount(); setAcctMsg('Zapisano pseudonim ✓', true);
       });
     });
@@ -1294,17 +1295,18 @@
 
   // ---- v2.9.25: zasady grup i pseudonimów (akceptacja przed pierwszym pseudonimem / grupą) i zgłoszenia
   const rulesHtml = () => TGR.RULES.map(t => `<p class="hint">${esc(t)}</p>`).join('');
-  /** true = zasady zaakceptowane (wcześniej albo teraz). Bez akceptacji nie zapisujemy pseudonimu ani grupy. */
+  /** true = zasady zaakceptowane (wcześniej albo teraz), false = Anuluj, null = błąd (np. brak sieci – komunikat już pokazany).
+   *  Bez akceptacji nie zapisujemy pseudonimu ani grupy. */
   async function ensureRules() {
     if (!TGR.needsAcceptance(acct.profile)) return true;
-    try { acct.profile = { ...(acct.profile || {}), ...(await Cloud.getProfile()) }; } catch (e) { toast(e.message); return false; }
+    try { acct.profile = { ...(acct.profile || {}), ...(await Cloud.getProfile()) }; } catch (e) { toast(e.message); return null; }
     if (!TGR.needsAcceptance(acct.profile)) return true;
     if (!(await askConfirm(TGR.TITLE, rulesHtml(), TGR.ACCEPT))) return false;
     try {
       const t = await Cloud.acceptRules();
       acct.profile = { ...(acct.profile || {}), rules_accepted_at: t || now().toISOString() };
       return true;
-    } catch (e) { toast(e.message); return false; }
+    } catch (e) { toast(e.message); return null; }
   }
 
   async function loadMembers() {
@@ -1399,14 +1401,17 @@
     await loadMembers();
   }
 
+  /** Zwraca false, gdy nie zaakceptowano zasad albo nie dało się ich sprawdzić (zaproszenie może poczekać). */
   async function tryJoin(code) {
     try {
-      if (!(await ensureRules())) { setGroupMsg(TGR.MSG_RULES_NEEDED); return; }
+      const r = await ensureRules();
+      if (!r) { if (r === false) setGroupMsg(TGR.MSG_RULES_NEEDED); return false; }
       const gid = await Cloud.joinGroup(code);
       await loadGroups(); rk.group = gid; rk.scope = 'group';
       toast('Dołączono do grupy ✓');
       if (state.view === 'rank') renderRank(); else setView('rank');
     } catch (e) { toast(e.message); setGroupMsg(e.message); }
+    return true;   // dołączono albo serwer odmówił (np. zły kod) – zaproszenie nie czeka dalej
   }
 
   async function shareInvite(g) {
@@ -1424,7 +1429,8 @@
     $('#groupCreate').addEventListener('submit', async e => {
       e.preventDefault(); const name = e.target.name.value.trim(); setGroupMsg('');
       if (name.length < 3) { setGroupMsg('Nazwa grupy: min. 3 znaki.'); return; }
-      if (!(await ensureRules())) { setGroupMsg(TGR.MSG_RULES_NEEDED); return; }
+      const rr = await ensureRules();
+      if (!rr) { if (rr === false) setGroupMsg(TGR.MSG_RULES_NEEDED); return; }
       try { const gid = await Cloud.createGroup(name); e.target.reset(); await loadGroups(); rk.group = gid; rk.scope = 'group'; renderRank(); setGroupMsg('Grupa założona ✓ Kliknij „Zaproś”, aby wysłać link znajomym.', true); }
       catch (err) { setGroupMsg(err.message); }
     });

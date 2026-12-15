@@ -42,9 +42,10 @@ test('zgłoś: komunikaty po wysłaniu, przy ponownym zgłoszeniu i bez internet
 
 test('aplikacja: zasady przed pseudonimem, założeniem i dołączeniem do grupy; Zgłoś nie przy sobie', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  assert.match(app, /if \(nick && !\(await ensureRules\(\)\)\)/);
-  assert.match(app, /if \(!\(await ensureRules\(\)\)\) \{ setGroupMsg\(TGR\.MSG_RULES_NEEDED\); return; \}\s+try \{ const gid = await Cloud\.createGroup/);
-  assert.match(app, /async function tryJoin\(code\) \{\s+try \{\s+if \(!\(await ensureRules\(\)\)\)/);
+  assert.match(app, /if \(nick\) \{ const r = await ensureRules\(\);/);
+  assert.match(app, /const rr = await ensureRules\(\);[^\n]*\n[^\n]*\n\s+try \{ const gid = await Cloud\.createGroup/);
+  assert.match(app, /async function tryJoin\(code\) \{\s+try \{\s+const r = await ensureRules\(\);/);
+  assert.match(app, /if \(!ok\) \{ store\.set\(PENDING_JOIN, joinRaw\)/);
   assert.match(app, /m\.is_me \? '' : `<button class="link-btn" data-rnick/);
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.indexOf('zasady.js') > 0 && html.indexOf('<script src="zasady.js"') < html.indexOf('<script src="app.js"'));
