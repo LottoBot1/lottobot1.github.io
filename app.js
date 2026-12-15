@@ -137,6 +137,7 @@
   // wysyłane ani usuwane bez decyzji użytkownika. Na liście zakładów są tylko zakłady konta.
   // Zestaw kliknięty „Zapisz” przez gościa i kod zaproszenia czekają na zalogowanie najwyżej 7 dni (dostep.js).
   const TD = window.TyperDostep;
+  const TGR = window.TyperZasady;      // v2.9.25: zasady grup i pseudonimów, zgłoszenia (zasady.js)
   // Pokaż / ukryj hasło (haslo.js); bez modułu – zwykłe pole hasła
   const TH = window.TyperHaslo || { field: a => `<input class="input" type="password" ${a}>`, hideAll() {}, bind() {} };
   const OWNER_KEY = 'typer.owner', GUEST_KEY = 'lotto2.bets.guest';
@@ -1225,6 +1226,7 @@
       });
       if (f.id === 'nickForm') withBusy(btn, async () => {
         const nick = f.nick.value.trim();
+        if (nick && !(await ensureRules())) { setAcctMsg(TGR.MSG_RULES_NEEDED); return; }
         await Cloud.setNick(nick); acct.profile = { ...(acct.profile || {}), nick }; renderAccount(); setAcctMsg('Zapisano pseudonim ✓', true);
       });
     });
@@ -1290,6 +1292,52 @@
 
   function setGroupMsg(t, ok = false) { const el = $('#groupMsg'); el.textContent = t || ''; el.className = 'acct-msg' + (t ? (ok ? ' ok' : ' err') : ''); }
 
+  // ---- v2.9.25: zasady grup i pseudonimów (akceptacja przed pierwszym pseudonimem / grupą) i zgłoszenia
+  const rulesHtml = () => TGR.RULES.map(t => `<p class="hint">${esc(t)}</p>`).join('');
+  /** true = zasady zaakceptowane (wcześniej albo teraz). Bez akceptacji nie zapisujemy pseudonimu ani grupy. */
+  async function ensureRules() {
+    if (!TGR.needsAcceptance(acct.profile)) return true;
+    try { acct.profile = { ...(acct.profile || {}), ...(await Cloud.getProfile()) }; } catch (e) { toast(e.message); return false; }
+    if (!TGR.needsAcceptance(acct.profile)) return true;
+    if (!(await askConfirm(TGR.TITLE, rulesHtml(), TGR.ACCEPT))) return false;
+    try {
+      const t = await Cloud.acceptRules();
+      acct.profile = { ...(acct.profile || {}), rules_accepted_at: t || now().toISOString() };
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+
+  async function loadMembers() {
+    const box = $('#groupMembers');
+    const g = rk.groups.find(x => x.id === rk.group);
+    if (!g) { box.innerHTML = ''; return; }
+    let rows;
+    try { rows = await Cloud.groupMembers(g.id) || []; }
+    catch (e) { box.innerHTML = `<p class="acct-msg err">${esc(e.message)}</p>`; return; }
+    if (rk.group !== g.id) return;     // w międzyczasie wybrano inną grupę
+    box.innerHTML = `
+      <h3>Członkowie grupy</h3>
+      <div class="member-list">${rows.map(m => `
+        <div class="member-row"><span class="member-nick">${esc(m.nick)}${m.is_me ? ' (Ty)' : ''}</span>
+          ${m.is_me ? '' : `<button class="link-btn" data-rnick="${esc(m.member_id)}" data-name="${esc(m.nick)}">${TGR.BTN_NICK}</button>`}</div>`).join('')}
+      </div>
+      <button class="link-btn" data-rgroup="1">${TGR.BTN_GROUP}</button>
+      <p class="acct-msg" id="reportMsg" role="status"></p>`;
+  }
+
+  async function sendReport(btn) {
+    const g = rk.groups.find(x => x.id === rk.group); if (!g) return;
+    const isNick = 'rnick' in btn.dataset;
+    const name = isNick ? btn.dataset.name : g.name;
+    if (!(await askConfirm(isNick ? TGR.BTN_NICK : TGR.BTN_GROUP, `<p>${esc(TGR.confirmText(name))}</p>`, TGR.BTN_REPORT))) return;
+    const out = t => { const el = $('#reportMsg'); if (el) { el.textContent = t.text; el.className = 'acct-msg ' + (t.ok ? 'ok' : 'err'); } toast(t.text); };
+    if (navigator.onLine === false) { out({ ok: false, text: TGR.MSG_OFFLINE }); return; }   // offline: bez kolejki
+    btn.disabled = true;
+    const r = TGR.reportResult(await Cloud.report(g.id, isNick ? 'nick' : 'group_name', isNick ? btn.dataset.rnick : null));
+    btn.disabled = false;
+    out(r);
+  }
+
   async function loadGroups() {
     try { rk.groups = await Cloud.myGroups() || []; } catch (e) { rk.groups = []; setGroupMsg(e.message); }
     if (rk.group && !rk.groups.some(g => g.id === rk.group)) rk.group = null;
@@ -1332,7 +1380,7 @@
     const list = $('#rankList'), my = $('#myStats');
     if (!rk.group) {
       list.innerHTML = '<p class="muted">Załóż grupę albo dołącz do niej kodem (niżej), aby zobaczyć wyniki grupy.</p>';
-      my.innerHTML = ''; return;
+      my.innerHTML = ''; $('#groupMembers').innerHTML = ''; return;
     }
     list.innerHTML = '<p class="muted">Ładowanie…</p>';
     try {
@@ -1348,10 +1396,12 @@
         </div>`).join('')
         : '<p class="muted">W tej grupie nie ma jeszcze rozliczonych zakładów.</p>';
     } catch (e) { list.innerHTML = `<p class="acct-msg err">${esc(e.message)}</p>`; }
+    await loadMembers();
   }
 
   async function tryJoin(code) {
     try {
+      if (!(await ensureRules())) { setGroupMsg(TGR.MSG_RULES_NEEDED); return; }
       const gid = await Cloud.joinGroup(code);
       await loadGroups(); rk.group = gid; rk.scope = 'group';
       toast('Dołączono do grupy ✓');
@@ -1374,9 +1424,11 @@
     $('#groupCreate').addEventListener('submit', async e => {
       e.preventDefault(); const name = e.target.name.value.trim(); setGroupMsg('');
       if (name.length < 3) { setGroupMsg('Nazwa grupy: min. 3 znaki.'); return; }
+      if (!(await ensureRules())) { setGroupMsg(TGR.MSG_RULES_NEEDED); return; }
       try { const gid = await Cloud.createGroup(name); e.target.reset(); await loadGroups(); rk.group = gid; rk.scope = 'group'; renderRank(); setGroupMsg('Grupa założona ✓ Kliknij „Zaproś”, aby wysłać link znajomym.', true); }
       catch (err) { setGroupMsg(err.message); }
     });
+    $('#groupMembers').addEventListener('click', e => { const b = e.target.closest('[data-rnick],[data-rgroup]'); if (b) sendReport(b); });
     $('#groupJoin').addEventListener('submit', async e => {
       e.preventDefault(); const code = e.target.code.value.trim(); setGroupMsg('');
       if (!code) return; await tryJoin(code); e.target.reset();
@@ -1897,6 +1949,7 @@
   // ------------------------------------------------------------------ start
   applyAgeGate();
   renderDataSource();
+  { const rt = $('#rulesText'); if (rt) rt.innerHTML = rulesHtml(); }   // Więcej → O aplikacji → Zasady grup
   renderNews();
   maybeShowNews();
   const VIEWS = ['home', 'gen', 'stats', 'bets', 'rank', 'more', 'account', 'premium'];

@@ -178,6 +178,24 @@ def push_note(h: dict | None) -> str | None:
             f"(próby: {h.get('attempts')}, nieudane {h.get('failed') or 0}).")
 
 
+REPORTS_MAX_AGE = timedelta(days=7)   # zasady grup: „Zgłoszenia sprawdzamy w ciągu 7 dni”
+
+
+def reports_check(h: dict | None, now: datetime) -> tuple[str | None, str | None]:
+    """Zgłoszenia treści w grupach (v2.9.25, dane z reports_health(): tylko liczba „nowe” i data najstarszego).
+
+    Zwraca (alarm, informacja). Alarm, gdy najstarsze nierozpatrzone zgłoszenie ma ponad 7 dni."""
+    n = int((h or {}).get("new_count") or 0)
+    if n == 0:
+        return None, "Zgłoszenia treści w grupach: brak nowych."
+    oldest = parse_ts((h or {}).get("oldest_new"))
+    info = f"Zgłoszenia treści w grupach: nowe {n} (najstarsze z {oldest.astimezone(WARSAW).strftime('%d.%m.%Y') if oldest else '?'})."
+    if oldest and now - oldest > REPORTS_MAX_AGE:
+        return (f"Zgłoszenie treści w grupie czeka ponad 7 dni (nowe: {n}). Rozpatrz je – instrukcja "
+                f"w CLAUDE.md, sekcja „Moderacja”."), None
+    return None, info + " Rozpatrz w ciągu 7 dni (CLAUDE.md, „Moderacja”)."
+
+
 def workflow_problem(runs: list[dict]) -> str | None:
     """Alarm, gdy ostatni zakończony przebieg automatu wyników na main nie jest udany."""
     done = [r for r in runs if r.get("status") == "completed"]
@@ -322,6 +340,15 @@ def push_health(url: str, key: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def reports_health(url: str, key: str) -> dict | None:
+    req = urllib.request.Request(f"{url}/rest/v1/rpc/reports_health", data=b"{}", method="POST",
+                                 headers={"apikey": key, "Authorization": f"Bearer {key}",
+                                          "Content-Type": "application/json", "User-Agent": "typer49-monitor"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        rows = json.loads(r.read().decode("utf-8"))
+    return rows[0] if rows else None
+
+
 def workflow_runs() -> list[dict]:
     repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
     if not repo or not token:
@@ -427,6 +454,15 @@ def main() -> int:
                 notes.append(push_note(h))
         except Exception as e:                       # noqa: BLE001
             notes.append(f"Nie udało się sprawdzić powiadomień po losowaniu ({e}).")
+        # 3b. zgłoszenia treści w grupach (v2.9.25) – tylko liczba i data, bez danych osób
+        try:
+            p, n = reports_check(reports_health(url, key), now)
+            if p:
+                problems.append(p)
+            if n:
+                notes.append(n)
+        except Exception as e:                       # noqa: BLE001
+            notes.append(f"Nie udało się sprawdzić zgłoszeń treści w grupach ({e}).")
 
     # 4. Gmail – tylko logowanie, najwyżej raz na dobę (pilnuje tego monitor.yml)
     if os.environ.get("CHECK_GMAIL") == "true":

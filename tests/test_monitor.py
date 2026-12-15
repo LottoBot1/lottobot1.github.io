@@ -318,3 +318,26 @@ class DocsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Reports(unittest.TestCase):
+    """v2.9.25: zgłoszenia treści w grupach (reports_health)."""
+    NOW = datetime(2026, 12, 15, 6, 30, tzinfo=timezone.utc)
+
+    def test_brak_zgloszen(self):
+        p, n = M.reports_check({"new_count": 0, "oldest_new": None}, self.NOW)
+        self.assertIsNone(p)
+        self.assertIn("brak nowych", n)
+        self.assertEqual(M.reports_check(None, self.NOW)[0], None)
+
+    def test_nowe_ponizej_7_dni_tylko_informacja(self):
+        p, n = M.reports_check({"new_count": 2, "oldest_new": "2026-12-10T10:00:00+00:00"}, self.NOW)
+        self.assertIsNone(p)
+        self.assertIn("nowe 2", n)
+        self.assertIn("10.12.2026", n)
+
+    def test_najstarsze_ponad_7_dni_alarm(self):
+        p, n = M.reports_check({"new_count": 1, "oldest_new": "2026-12-07T06:00:00Z"}, self.NOW)
+        self.assertIn("ponad 7 dni", p)
+        self.assertIn("Moderacja", p)
+        self.assertIsNone(n)

@@ -467,3 +467,9 @@ a { color: var(--link); }
 .bet.readonly { opacity: .92; }
 .app-version { text-align: center; margin: 4px 0 16px; }
 .app-footer { text-align: center; margin: -10px 8px 16px; }
+
+/* v2.9.25: członkowie grupy i „Zgłoś” */
+.group-members h3 { margin: 16px 0 6px; font-size: 1rem; }
+.member-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.member-nick { overflow-wrap: anywhere; min-width: 0; }
+.group-members .link-btn { font-size: .85rem; }

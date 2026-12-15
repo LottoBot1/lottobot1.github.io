@@ -161,7 +161,7 @@ window.Cloud = (() => {
     status();
   }
   async function getProfile() {
-    const { data, error } = await sb.from('profiles').select('nick, created_at, plan, premium_until').eq('id', user.id).maybeSingle();
+    const { data, error } = await sb.from('profiles').select('nick, created_at, plan, premium_until, rules_accepted_at').eq('id', user.id).maybeSingle();
     if (error) throw new Error(plError(error));
     return data || {};
   }
@@ -189,6 +189,19 @@ window.Cloud = (() => {
   async function deleteGroup(groupId) {
     const { error } = await sb.from('groups').delete().eq('id', groupId);
     if (error) throw new Error(plError(error));
+  }
+
+  // ---------------------------------------------------------- zasady grup i zgłoszenia (v2.9.25, UGC)
+  const acceptRules = () => rpc('accept_group_rules', {});
+  const groupMembers = groupId => rpc('group_member_list', { p_group: groupId });
+  /** Zgłoszenie pseudonimu (target = id członka) albo nazwy grupy (target = null). Zwraca surowy błąd
+   *  (z kodem, np. 23505 = już zgłoszone) albo null – komunikat dobiera TyperZasady.reportResult. */
+  async function report(groupId, kind, target) {
+    if (!user) return { message: 'Zaloguj się.' };
+    try {
+      const { error } = await sb.from('reports').insert({ group_id: groupId, kind, target_user_id: target || null });
+      return error || null;
+    } catch (e) { return e; }
   }
 
   // ---------------------------------------------------------- powiadomienia (Etap 4, krok 3)
@@ -319,7 +332,7 @@ window.Cloud = (() => {
     get enabled() { return enabled; },
     get user() { return user; },
     init, signUp, signIn, signOut, resetPassword, updatePassword, reauthenticate, deleteAccount, getProfile, setNick,
-    ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup,
+    ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup, acceptRules, groupMembers, report,
     pushSave, pushDelete, pushTest, pushOffDevice,
     push, remove, flush, fullSync, pending: () => loadQ().length, isRejected,
   };

@@ -7,6 +7,9 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.25', date: '2026-12-15', items: [
+      'Zasady grup i pseudonimów. Niedozwolone treści w grupach możesz teraz zgłosić przyciskiem Zgłoś.',
+    ] },
     { v: '2.9.24', date: '2026-12-13', items: [
       'Generator nazywa się teraz Zestawy, a wszystkie metody wyboru liczb są widoczne od razu.',
       'Metoda „Statystyka” to teraz „Według częstości” – z wyjaśnieniem, że nie zwiększa szans.',
