@@ -138,6 +138,7 @@
   // Zestaw kliknięty „Zapisz” przez gościa i kod zaproszenia czekają na zalogowanie najwyżej 7 dni (dostep.js).
   const TD = window.TyperDostep;
   const TGR = window.TyperZasady;      // v2.9.25: zasady grup i pseudonimów, zgłoszenia (zasady.js)
+  const TKA = window.TyperKarta;       // v2.9.26: wiersze wyniku na karcie zakładu (karta.js, UX-02)
   // Pokaż / ukryj hasło (haslo.js); bez modułu – zwykłe pole hasła
   const TH = window.TyperHaslo || { field: a => `<input class="input" type="password" ${a}>`, hideAll() {}, bind() {} };
   const OWNER_KEY = 'typer.owner', GUEST_KEY = 'lotto2.bets.guest';
@@ -591,7 +592,9 @@
       const m = $('#confirmModal'), ok = $('#cmOk'), no = $('#cmCancel');
       $('#cmTitle').textContent = title; $('#cmBody').innerHTML = html; ok.textContent = okText;
       m.hidden = false; no.focus();
-      const done = v => { m.hidden = true; ok.onclick = no.onclick = m.onclick = m.onkeydown = null; resolve(v); };
+      // UX-01: „Wstecz” zamyka okno jak „Anuluj”; zamknięcie przyciskiem usuwa wpis okna z historii
+      const done = (v, fromBack) => { m.hidden = true; ok.onclick = no.onclick = m.onclick = m.onkeydown = null; if (!fromBack) NAV.closeModal(); resolve(v); };
+      NAV.openModal(() => done(false, true));
       ok.onclick = () => done(true);
       no.onclick = () => done(false);
       m.onclick = e => { if (e.target === m) done(false); };
@@ -671,9 +674,9 @@
     $('#heat').innerHTML = RANGE49.map(n => {
       const t = (vals[n] - mn) / ((mx - mn) || 1);
       const hue = state.heatMode === 'gap' ? 200 - t * 30 : 250 - t * 230;   // fiolet→pomarańcz / niebieski
-      const bg = `hsla(${hue}, 85%, ${52 - t * 6}%, ${0.18 + t * 0.72})`;
+      // UX-03: jasność i krycie z motywu (app.css .cell.heat-c) – napis czytelny (≥ 4,5:1) w obu motywach
       const lbl = state.heatMode === 'freq' ? vals[n] : state.heatMode === 'gap' ? vals[n] : Math.round(vals[n] * 100);
-      return `<button class="cell" data-n="${n}" style="background:${bg}">${n}<small>${lbl}</small></button>`;
+      return `<button class="cell heat-c" data-n="${n}" style="--h:${hue.toFixed(1)};--t:${t.toFixed(3)}">${n}<small>${lbl}</small></button>`;
     }).join('');
 
     $('#hotBalls').innerHTML = balls(st.hot.slice(0, 10), 'sm').replace(/^<div class="balls sm">|<\/div>$/g, '');
@@ -768,16 +771,21 @@
       else {
         const cls = e.best >= 5 ? 'big' : e.best >= 3 ? 'win' : '';
         status = `<span class="status ${cls}">${e.best >= 6 ? '🔥 6!' : e.best >= 3 ? '🎉 ' + e.best : e.best} traf.</span>`;
-        res = `<div class="bet-res"><span>Lotto: <b>${e.hl.length}</b> ${e.hl.length ? '(' + e.hl.join(', ') + ')' : ''}</span>
-          ${b.plus ? `<span>Plus: <b>${e.hp ? e.hp.length : '–'}</b> ${e.hp?.length ? '(' + e.hp.join(', ') + ')' : ''}</span>` : ''}</div>`;
+        if (!b.plus) res = `<div class="bet-res"><span>Lotto: <b>${e.hl.length}</b> ${e.hl.length ? '(' + e.hl.join(', ') + ')' : ''}</span></div>`;
       }
-      const hitSet = e.status === 'done' ? new Set([...(e.hl || []), ...(e.hp || [])]) : null;
+      // UX-02: zakład z Plusem po rozliczeniu – osobny, podpisany wiersz kul dla Lotto i dla Lotto Plus
+      const twoRows = e.status === 'done' && b.plus;
+      const numsHtml = twoRows
+        ? `<div class="bet-games">${TKA.rows(b, e).map(r => `
+          <div class="bet-game"><div class="bet-game-head"><span class="bet-game-name${r.game === 'lottoplus' ? ' plus' : ''}">${r.label}</span><span class="bet-game-hits">${r.text}</span></div>
+            ${balls(b.nums, 'sm', r.hits ? new Set(r.hits) : null)}</div>`).join('')}</div>`
+        : balls(b.nums, 'sm', e.status === 'done' ? new Set(e.hl || []) : null);
       return `<div class="card bet${readonly ? ' readonly' : ''}" data-id="${id}">
         <div class="bet-top">
           <div class="bet-info">${METHOD_LABEL[b.method] || esc(b.method)}${b.plus ? ' · z Plusem' : ''}${readonly && b.played ? ' · zagrany' : ''}${!readonly && !b.synced && Cloud.isRejected?.(b.id) ? '<br><span class="warn-text">⚠️ nie zapisano na koncie – serwer odrzucił ten zakład</span>' : ''}<br>utworzony ${fmtDT(b.t)} ${PL}<br>losowanie ${dayName(e.date).slice(0, 3)}. ${fmtDate(e.date)}, ${DRAW_HOUR}:00 ${PL}</div>
           ${status}
         </div>
-        ${balls(b.nums, 'sm', hitSet)}
+        ${numsHtml}
         ${res}
         ${readonly ? '' : `${prizeField(b, e)}
         <div class="bet-actions">
@@ -1138,12 +1146,18 @@
   async function onAuth(user, event) {
     renderAccountButton();
     if (user) {
-      Cloud.getProfile().then(p => {
+      const pProfile = Cloud.getProfile().then(p => {
         acct.profile = p;
         if (state.view === 'account') renderAccount();
-      }).catch(() => {});
-      loadGroups().then(() => { if (state.view === 'rank') renderRank(); });
+        return true;
+      }).catch(() => false);
+      const pGroups = loadGroups().then(() => { if (state.view === 'rank') renderRank(); });
       const joinRaw = store.get(PENDING_JOIN, null), join = TD.pendingJoin(joinRaw, now().getTime());
+      if (join) rulesRun.done = user.id;   // 4a: zaproszenie samo pyta o zasady – bez drugiego okna
+      Promise.all([pProfile, pGroups]).then(([ok]) => {
+        if (!ok || Cloud.user?.id !== user.id) return;
+        rulesRun.ready = user.id; startupRules();
+      });
       localStorage.removeItem(PENDING_JOIN);
       // v2.9.25: bez akceptacji zasad (Anuluj / brak sieci) zaproszenie czeka dalej (najwyżej 7 dni)
       if (join) tryJoin(join).then(ok => { if (!ok) { store.set(PENDING_JOIN, joinRaw); toast(TGR.MSG_RULES_NEEDED); } });
@@ -1249,6 +1263,7 @@
     if (q === 'darmowy') store.set(VIEW_KEY, 'free');
     else if (q === 'gosc' || q === 'gość') store.set(VIEW_KEY, 'guest');   // podgląd jako osoba bez konta
     else if (q === 'normalnie') localStorage.removeItem(VIEW_KEY);
+    // wyjątek od zasady „historia tylko przez NAV”: wykonuje się przed NAV.init, który nadaje wpisowi stan
     if (q || BENCH) history.replaceState(null, '', location.pathname + location.hash);
   } catch { /* brak dostępu do localStorage – podgląd po prostu nie działa */ }
   const previewFree = () => store.get(VIEW_KEY, null) === 'free';
@@ -1307,6 +1322,19 @@
       acct.profile = { ...(acct.profile || {}), rules_accepted_at: t || now().toISOString() };
       return true;
     } catch (e) { toast(e.message); return null; }
+  }
+
+  // 4a (v2.9.26): obecni użytkownicy z pseudonimem albo w grupie, którzy nie zaakceptowali jeszcze zasad,
+  // widzą to samo okno przy uruchomieniu – najwyżej raz na uruchomienie, tylko z internetem, po ekranie 18+ i „Co nowego”.
+  // „Anuluj” = podgląd grup bez zmian; pseudonim i grupy dalej wymagają akceptacji (ensureRules).
+  const rulesRun = { ready: null, done: null };   // id konta: dane wczytane / okno już było w tym uruchomieniu
+  function startupRules() {
+    const u = Cloud.user;
+    if (!u || rulesRun.ready !== u.id || rulesRun.done === u.id || previewGuest()) return;
+    if (!document.documentElement.classList.contains('adult-ok') || !$('#newsModal').hidden || !$('#confirmModal').hidden) return;
+    if (!TGR.startupPrompt({ profile: acct.profile, groups: rk.groups.length, online: navigator.onLine })) return;
+    rulesRun.done = u.id;
+    ensureRules().then(r => { if (r && state.view === 'account') renderAccount(); });
   }
 
   async function loadMembers() {
@@ -1455,8 +1483,8 @@
   function checkJoinLink() {
     const m = location.hash.match(/^#join=([A-Za-z0-9]{4,12})$/);
     if (!m) return false;
-    history.replaceState(null, '', '#rank');
-    if (Cloud.user && !previewGuest()) { tryJoin(m[1]); return true; }
+    NAV.replaceHash('#rank');   // bez nowego wpisu: zaproszenie zastępuje ekran Grup
+    if (Cloud.user && !previewGuest()) { rulesRun.done = Cloud.user.id; tryJoin(m[1]); return true; }   // 4a: zaproszenie pyta samo
     if (previewGuest()) { toast('Podgląd jako gość: tu gość przeszedłby do logowania, a potem do grupy'); openAuth('login'); return true; }
     // kod czeka na urządzeniu (także po przeładowaniu strony, np. po potwierdzeniu e-maila) najwyżej 7 dni
     store.set(PENDING_JOIN, { code: m[1], at: now().toISOString() });
@@ -1603,12 +1631,13 @@
   }
 
   // ------------------------------------------------------------------ nawigacja i zdarzenia
-  function setView(v) {
+  /** fromHistory = ekran z przycisku „Wstecz”/„Dalej” (popstate) – bez nowego wpisu w historii. */
+  function setView(v, fromHistory = false) {
     state.view = v;
     $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === v));
     $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
     renderView(); window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
-    if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+    if (!fromHistory) NAV.navigate(v);   // UX-01: nowy wpis w historii (nawigacja.js)
   }
   // Numer wersji na dole Więcej – z działającego service workera (jedno źródło: VERSION w sw.js), patrz wersja.js.
   async function renderVersion() {
@@ -1895,6 +1924,7 @@
     store.set(TD.ADULT_KEY, TD.adultRecord(Date.now()));
     applyAgeGate();
     maybeShowNews();
+    startupRules();                                   // 4a: gdy nie ma okienka „Co nowego”
   });
   $('#ageNo').addEventListener('click', () => {
     try { window.close(); } catch { /* przeglądarka nie pozwala zamknąć okna */ }
@@ -1924,10 +1954,12 @@
       + (mail ? `<a href="mailto:${esc(mail)}">Napisz do nas.</a>` : 'Napisz do nas.');
     $('#newsCard').hidden = false;
   }
-  function closeNews() {
+  function closeNews(fromBack = false) {
     const m = $('#newsModal');
     if (m.hidden) return;
     m.hidden = true; m.onclick = m.onkeydown = $('#newsOk').onclick = null;
+    if (!fromBack) NAV.closeModal();
+    setTimeout(startupRules, 0);                      // 4a: zasady grup po „Co nowego”
     applyAgeGate();                                   // przywraca dostępność reszty strony
   }
   // Wejście z linku (zaproszenie do grupy, e-mail z kontem) i pomiar: nie przeszkadzamy – okienko przy następnym starcie.
@@ -1946,19 +1978,29 @@
     const m = $('#newsModal');
     m.hidden = false;
     $$('.topbar, .tabs, main, #updateBar').forEach(el => { el.inert = true; });
-    $('#newsOk').onclick = closeNews;
+    NAV.openModal(() => closeNews(true));
+    $('#newsOk').onclick = () => closeNews();
     m.onclick = e => { if (e.target === m) closeNews(); };
     m.onkeydown = e => { if (e.key === 'Escape') closeNews(); };
     $('#newsOk').focus();
   }
 
   // ------------------------------------------------------------------ start
+  const VIEWS = ['home', 'gen', 'stats', 'bets', 'rank', 'more', 'account', 'premium'];
+  // UX-01: historia ekranów i okien – „Wstecz” wraca do poprzedniego ekranu albo zamyka okno (nawigacja.js)
+  const NAV = window.TyperNawigacja.create({
+    history, location, win: window, views: VIEWS,
+    currentView: () => state.view, showView: v => setView(v, true),
+    // okno dostaje wpis w historii dopiero po pierwszym dotknięciu strony (Chrome pomija wpisy bez dotknięcia)
+    canPush: () => !navigator.userActivation || navigator.userActivation.hasBeenActive,
+  });
+  const startView = location.hash.slice(1);
+  NAV.init(VIEWS.includes(startView) ? startView : state.view);
   applyAgeGate();
   renderDataSource();
   { const rt = $('#rulesText'); if (rt) rt.innerHTML = rulesHtml(); }   // Więcej → O aplikacji → Zasady grup
   renderNews();
   maybeShowNews();
-  const VIEWS = ['home', 'gen', 'stats', 'bets', 'rank', 'more', 'account', 'premium'];
   document.title = (window.APP_CONFIG && window.APP_CONFIG.name) || document.title;
   bind();
   bindAccount();
@@ -1966,7 +2008,6 @@
   bindPush();
   restoreAfterUpdate();
   prepareSystemWorker();
-  const startView = location.hash.slice(1);
   if (VIEWS.includes(startView)) setView(startView);
   if (BENCH) runSystemsBenchmark();
   window.addEventListener('hashchange', () => {

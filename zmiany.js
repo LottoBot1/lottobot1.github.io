@@ -7,6 +7,12 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.26', date: '2026-12-16', items: [
+      'Przycisk Wstecz wraca do poprzedniego ekranu.',
+      'Wyniki zakładów z Lotto Plus w osobnym wierszu.',
+      'Czytelniejsze kolory.',
+      'Zasady grup przy uruchomieniu dla osób, które ich jeszcze nie zaakceptowały.',
+    ] },
     { v: '2.9.25', date: '2026-12-15', items: [
       'Zasady grup i pseudonimów. Niedozwolone treści w grupach możesz teraz zgłosić przyciskiem Zgłoś.',
     ] },

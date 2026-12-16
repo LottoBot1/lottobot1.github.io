@@ -50,3 +50,41 @@ test('aplikacja: zasady przed pseudonimem, założeniem i dołączeniem do grupy
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.indexOf('zasady.js') > 0 && html.indexOf('<script src="zasady.js"') < html.indexOf('<script src="app.js"'));
 });
+
+test('P22 pkt 3 (v2.9.26): decyzja administratora – „poinformujemy Cię w aplikacji lub e-mailem”', () => {
+  assert.strictEqual(TZ.RULES[3],
+    'Administrator może zmienić lub usunąć pseudonim albo nazwę grupy, usunąć grupę lub zablokować konto, które łamie zasady. O takiej decyzji poinformujemy Cię w aplikacji lub e-mailem. Jeśli się z nią nie zgadzasz, napisz: typer49.kontakt@gmail.com.');
+  assert.ok(!TZ.RULES.join(' ').includes('poinformujemy w aplikacji.'));
+  // ten sam tekst w oknie i w Więcej → O aplikacji → Zasady grup (jedno źródło: TZ.RULES przez rulesHtml)
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /const rulesHtml = \(\) => TGR\.RULES\.map/);
+  assert.match(app, /\$\('#rulesText'\); if \(rt\) rt\.innerHTML = rulesHtml\(\);/);
+  assert.match(app, /askConfirm\(TGR\.TITLE, rulesHtml\(\), TGR\.ACCEPT\)/);
+});
+
+test('4a: okno przy uruchomieniu – konto w grupie bez akceptacji: tak; po akceptacji: nie', () => {
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: null, rules_accepted_at: null }, groups: 1, online: true }), true);
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: 'Ala', rules_accepted_at: null }, groups: 0, online: true }), true);
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: 'Ala', rules_accepted_at: '2026-12-16T10:00:00Z' }, groups: 2, online: true }), false);
+});
+
+test('4a: bez pseudonimu i grup – bez okna; offline – bez okna; profil niewczytany – bez okna', () => {
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: null, rules_accepted_at: null }, groups: 0, online: true }), false);
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: '   ', rules_accepted_at: null }, groups: 0, online: true }), false);
+  assert.strictEqual(TZ.startupPrompt({ profile: { nick: 'Ala', rules_accepted_at: null }, groups: 1, online: false }), false);
+  assert.strictEqual(TZ.startupPrompt({ profile: null, groups: 1, online: true }), false);
+});
+
+test('4a: aplikacja – raz na uruchomienie, po 18+ i „Co nowego”, Anuluj nic nie zapisuje', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const fn = /function startupRules\(\) \{[\s\S]*?\n  \}/.exec(app)[0];
+  assert.match(fn, /rulesRun\.done === u\.id/);                       // najwyżej raz na uruchomienie (na konto)
+  assert.match(fn, /adult-ok/);                                       // po ekranie 18+
+  assert.match(fn, /#newsModal'\)\.hidden/);                          // nie razem z „Co nowego”
+  assert.match(fn, /TGR\.startupPrompt\(\{ profile: acct\.profile, groups: rk\.groups\.length, online: navigator\.onLine \}\)/);
+  assert.match(fn, /rulesRun\.done = u\.id;\s+ensureRules\(\)/);       // „Akceptuję” → accept_group_rules jak w v2.9.25
+  // Anuluj: ensureRules zwraca false bez wywołania Cloud.acceptRules – zmiana pseudonimu i grupy nadal wymaga akceptacji
+  assert.match(app, /if \(!\(await askConfirm\(TGR\.TITLE, rulesHtml\(\), TGR\.ACCEPT\)\)\) return false;\s+try \{\s+const t = await Cloud\.acceptRules\(\);/);
+  assert.match(app, /if \(join\) rulesRun\.done = user\.id;/);         // zaproszenie z linku pyta samo – bez drugiego okna
+  assert.match(app, /closeNews[\s\S]*?setTimeout\(startupRules, 0\)/);
+});
