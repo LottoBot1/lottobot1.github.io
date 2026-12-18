@@ -1,2 +1,6 @@
 __pycache__/
 .claude/settings.local.json
+.env*
+*.jks
+*.keystore
+*.pem
