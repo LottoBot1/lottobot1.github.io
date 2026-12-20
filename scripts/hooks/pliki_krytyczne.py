@@ -54,12 +54,17 @@ NET_IO = re.compile(r"\[(?:system\.)?io\.file\]::\s*(?:write|append|copy|move|de
 KOPIUJACE = {"cp", "copy", "copy-item", "cpi", "xcopy", "robocopy", "install", "rsync"}
 
 
-def cel_kopii(args: list[str]) -> str:
-    """Cel kopiowania: wartość -Destination albo ostatni argument (kopia Z pliku krytycznego nie pyta)."""
+def cel_kopii(args: list[str], cmd: str = "cp") -> str:
+    """Cel kopiowania (kopia Z pliku krytycznego nie pyta): -Destination, -t / --target-directory (GNU cp),
+    2. argument robocopy (robocopy źródło cel pliki), inaczej ostatni argument."""
     for i, a in enumerate(args):
-        if a.lower() in ("-destination", "-dest") and i + 1 < len(args):
+        if a.lower() in ("-destination", "-dest", "-t", "--target-directory") and i + 1 < len(args):
             return args[i + 1]
-    pos = [a for a in args if not a.startswith("-")]
+        if a.startswith("--target-directory="):
+            return a.split("=", 1)[1]
+    pos = [a for a in args if not a.startswith("-") and not (cmd == "robocopy" and a.startswith("/"))]
+    if cmd == "robocopy":
+        return pos[1] if len(pos) > 1 else ""
     return pos[-1] if pos else ""
 
 
@@ -80,16 +85,22 @@ def nazwa(tok: str) -> str:
     return base[:-4] if base.endswith(".exe") else base
 
 
+# opcje prefiksów, po których następuje wartość (sudo -u x git …); inne opcje (sudo -n) wartości nie mają
+OPCJE_PREFIKSOW = {"sudo": {"-u", "-g", "--user", "--group"}, "env": {"-u", "--unset"}, "nice": {"-n"},
+                   "xargs": {"-n", "-L", "-P", "-I", "-d", "-s", "-E"}}
+
+
 def bez_prefiksow(tok: list[str]) -> list[str]:
     """Zdejmuje prefiksy z opcjami (rtk bypass, env -i, sudo -u x, VAR=1 …) przed właściwym poleceniem."""
     while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
-        rtk = nazwa(tok[0]) == "rtk"
+        prefiks = nazwa(tok[0])
+        rtk = prefiks == "rtk"
         tok = tok[1:]
         if rtk and tok and tok[0].lower() in RTK_PODPOLECENIA:
             tok = tok[1:]
         while tok and (tok[0].startswith("-") or tok[0].isdigit()):
-            if tok[0] in ("-u", "-g", "-n", "--user", "--group", "--unset") and len(tok) > 1:
-                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA)
+            if tok[0] in OPCJE_PREFIKSOW.get(prefiks, ()) and len(tok) > 1:
+                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA, nice -n 5)
             tok = tok[1:]
     return tok
 
@@ -149,7 +160,7 @@ def decyzja_powloki(command: str, root: str, cwd: str | None) -> str | None:
             if pisze:
                 tekst = bez_wejscia if cmd == "git" or NET_IO.search(seg) else " ".join(tok[1:])
                 if cmd in KOPIUJACE:
-                    tekst = cel_kopii(tok[1:])
+                    tekst = cel_kopii(tok[1:], cmd)
                 trafione = krytyczne_w(tekst, root, cur, katalogi=cmd in PISZACE)
         if trafione:
             lista = ", ".join(f"{rel} ({what})" for rel, what in trafione[:3])

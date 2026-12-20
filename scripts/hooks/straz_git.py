@@ -179,16 +179,22 @@ def nazwa(tok: str) -> str:
     return base[:-4] if base.endswith(".exe") else base
 
 
+# opcje prefiksów, po których następuje wartość (sudo -u x git …); inne opcje (sudo -n) wartości nie mają
+OPCJE_PREFIKSOW = {"sudo": {"-u", "-g", "--user", "--group"}, "env": {"-u", "--unset"}, "nice": {"-n"},
+                   "xargs": {"-n", "-L", "-P", "-I", "-d", "-s", "-E"}}
+
+
 def bez_prefiksow(tok: list[str]) -> list[str]:
     """Zdejmuje prefiksy (rtk, &, env A=1, sudo, nice -n 5, xargs -n1 …) przed właściwym poleceniem."""
     while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
-        rtk = nazwa(tok[0]) == "rtk"
+        prefiks = nazwa(tok[0])
+        rtk = prefiks == "rtk"
         tok = tok[1:]
         if rtk and tok and tok[0].lower() in RTK_PODPOLECENIA:   # rtk bypass git …, rtk proxy git …
             tok = tok[1:]
         while tok and (tok[0].startswith("-") or tok[0].isdigit()):
-            if tok[0] in ("-u", "-g", "-n", "--user", "--group", "--unset") and len(tok) > 1:
-                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA)
+            if tok[0] in OPCJE_PREFIKSOW.get(prefiks, ()) and len(tok) > 1:
+                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA, nice -n 5)
             tok = tok[1:]
     return tok
 

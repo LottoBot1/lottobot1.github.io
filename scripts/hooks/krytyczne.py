@@ -63,13 +63,26 @@ def opis(rel: str) -> str | None:
 # Podpolecenia rtk, po których następuje całe inne polecenie (rtk bypass git …, rtk proxy cp …).
 RTK_PODPOLECENIA = {"proxy", "bypass", "test", "err", "summary"}
 
-HEREDOC = re.compile(r"""<<(-?)\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)\2""")
+# << TAG (bez here-string <<< i przesunięcia bitowego $((1<<n)))
+HEREDOC = re.compile(r"""(?<![<$(\d])<<(?!<)(-?)\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)\2""")
+# do treści dociera też potok: cat <<'EOF' | bash, … | iex
+POWLOKI_STDIN = {"iex", "invoke-expression"}
+
+
+def _program(fragment: str) -> str:
+    slowa = fragment.split()
+    while slowa and (slowa[0].lower() in {"rtk", "&", "command", "env", "sudo", "exec", "time"} | RTK_PODPOLECENIA
+                     or "=" in slowa[0] or slowa[0].startswith("-")):
+        slowa = slowa[1:]
+    return re.split(r"[\\/]", slowa[0].strip("\"'(){}"))[-1].lower().removesuffix(".exe") if slowa else ""
 
 
 def heredoc(command: str, powloki: set[str], interpretery: set[str]) -> str:
-    """Treść heredoc (<<'EOF' … EOF): dla powłoki zostaje (linie = polecenia), dla interpretera (python, node…)
-    jest doklejana do linii polecenia jako jeden segment (bez separatorów), dla innych (cat, git commit -F -,
-    tee) jest pomijana – to tekst, nie polecenia (np. opis commitu z „git push --force”)."""
+    """Treść heredoc (<<'EOF' … EOF). Gdy trafia do powłoki (bash <<EOF albo cat <<EOF | bash) – zostaje
+    (linie = polecenia); do interpretera (python - <<EOF, … | node) – jest doklejana do linii polecenia jako
+    jeden segment (bez separatorów); do innych (cat > plik, git commit -F -, tee) – jest pomijana, to tekst, nie
+    polecenia (np. opis commitu z „git push --force”). Bez linii zamykającej – nic nie jest pomijane."""
+    powloki = powloki | POWLOKI_STDIN
     lines = command.split("\n")
     out, i = [], 0
     while i < len(lines):
@@ -83,15 +96,16 @@ def heredoc(command: str, powloki: set[str], interpretery: set[str]) -> str:
         j = i + 1
         while j < len(lines) and (lines[j].lstrip("\t") if dash else lines[j]).rstrip("\r") != tag:
             j += 1
+        if j >= len(lines):           # brak linii zamykającej – to nie jest (pełny) heredoc
+            out.append(line)
+            i += 1
+            continue
         body = lines[i + 1:j]
-        przed = re.split(r"&&|\|\||[;|]", line[:m.start()])[-1].split()
-        while przed and (przed[0].lower() in {"rtk", "&", "command", "env", "sudo", "exec", "time"}
-                         | RTK_PODPOLECENIA or "=" in przed[0] or przed[0].startswith("-")):
-            przed = przed[1:]
-        prog = re.split(r"[\\/]", przed[0])[-1].lower().removesuffix(".exe") if przed else ""
-        if prog in powloki:
+        progs = {_program(re.split(r"&&|\|\||[;|]", line[:m.start()])[-1])}
+        progs |= {_program(f) for f in re.split(r"\|", line[m.end():])[1:]}     # potoki po << TAG
+        if progs & powloki:
             out += [line, *body]
-        elif prog in interpretery:
+        elif progs & interpretery:
             out.append(line + " " + re.sub(r"&&|\|\||[;|&`\n]|\$\(", " ", " ".join(body)))
         else:
             out.append(line)

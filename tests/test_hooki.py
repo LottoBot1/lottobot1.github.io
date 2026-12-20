@@ -321,7 +321,11 @@ class ObejsciaGitTest(unittest.TestCase):
     def test_rtk_podpolecenia_i_heredoc(self):
         f = "-" + "f"
         for cmd in (f"rtk bypass git push --force origin main", "rtk proxy git reset --hard", f"rtk err git push {f}",
-                    f"bash <<'EOF'\ngit push {f}\nEOF", f"pwsh <<EOF\nGit push --force\nEOF"):
+                    f"bash <<'EOF'\ngit push {f}\nEOF", f"pwsh <<EOF\nGit push --force\nEOF",
+                    f"cat <<'EOF' | bash\ngit push --force origin main\nEOF", f"cat <<EOF | sh -s\ngit reset --hard\nEOF",
+                    f"Get-Content x <<EOF | iex\ngit push {f}\nEOF",
+                    f"echo <<<a\ngit push --force", f"echo $((1<<n))\ngit push --force", f"cat <<EOF\ngit push {f}",
+                    f"sudo -n git push {f}"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.ocen(cmd), "blokada")
         self.assertEqual(self.ocen("git switch --discard-changes main"), "pytanie")
@@ -362,7 +366,10 @@ class ZapisPowlokaTest(unittest.TestCase):
                     "bash -c \"echo x > privacy.html\"", "rtk bypass sed -i s/a/b/ privacy.html",
                     "rtk proxy cp x.sql supabase/", "env -i sed -i s/a/b/ privacy.html",
                     "sudo -u x cp a CNAME", "python - <<'EOF'\nopen('privacy.html', 'w').write('x')\nEOF",
-                    "bash <<'EOF'\nsed -i s/a/b/ privacy.html\nEOF"):
+                    "bash <<'EOF'\nsed -i s/a/b/ privacy.html\nEOF", "cat <<EOF | sh\nsed -i s/a/b/ privacy.html\nEOF",
+                    "cat <<'EOF' | python\nopen('privacy.html', 'w')\nEOF", "cp -t supabase/ x.sql",
+                    "cp --target-directory=.github/workflows a.yml", "robocopy C:/tmp .github/workflows a.yml",
+                    "sudo -n sed -i s/a/b/ privacy.html"):
             with self.subTest(cmd=cmd):
                 out = self.ask(cmd)
                 self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
@@ -385,7 +392,8 @@ class ZapisPowlokaTest(unittest.TestCase):
                     'git commit -m "privacy.html: poprawka"', "echo x > notes.txt", "cp a.js b.js",
                     "Get-Content privacy.html", "Select-String -Path supabase/*.sql -Pattern x",
                     "cp privacy.html C:/kopie/privacy.html", "Copy-Item privacy.html -Destination C:/kopie/",
-                    "cat > notatka.txt <<'EOF'\necho x > privacy.html\nEOF"):
+                    "cat > notatka.txt <<'EOF'\necho x > privacy.html\nEOF",
+                    "robocopy . C:/kopie privacy.html"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.ask(cmd))
 
