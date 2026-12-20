@@ -29,6 +29,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from krytyczne import RTK_PODPOLECENIA, heredoc  # noqa: E402  (wspólne z pliki_krytyczne.py)
+
 # Wzorce sekretów: (rodzaj, regex). Regexy są zapisane tak, by nie pasowały same do siebie.
 SEKRETY = [
     ("klucz Stripe (sk_/rk_)", re.compile(r"\b[sr]k_(?:live|test)_[0-9A-Za-z]{6,}")),
@@ -179,8 +182,13 @@ def nazwa(tok: str) -> str:
 def bez_prefiksow(tok: list[str]) -> list[str]:
     """Zdejmuje prefiksy (rtk, &, env A=1, sudo, nice -n 5, xargs -n1 …) przed właściwym poleceniem."""
     while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
+        rtk = nazwa(tok[0]) == "rtk"
         tok = tok[1:]
-        while tok and (tok[0].startswith("-") or tok[0].isdigit()):   # opcje prefiksu
+        if rtk and tok and tok[0].lower() in RTK_PODPOLECENIA:   # rtk bypass git …, rtk proxy git …
+            tok = tok[1:]
+        while tok and (tok[0].startswith("-") or tok[0].isdigit()):
+            if tok[0] in ("-u", "-g", "-n", "--user", "--group", "--unset") and len(tok) > 1:
+                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA)
             tok = tok[1:]
     return tok
 
@@ -251,6 +259,8 @@ def zapytaj_git(sub: str, args: list[str]) -> str | None:
     if sub == "checkout" and ("--" in args or "." in args or "--force" in args or krotkie(args, "f")
                               or "-p" in args or "--patch" in args):
         return "git checkout -- / . / -f nadpisuje niezapisane zmiany w plikach – zatwierdź, jeśli to zamierzone."
+    if sub == "switch" and ("--discard-changes" in args or "--force" in args or krotkie(args, "f")):
+        return "git switch --discard-changes / -f nadpisuje niezapisane zmiany w plikach – zatwierdź, jeśli to zamierzone."
     if sub == "restore":
         tylko_stage = ("--staged" in args or krotkie(args, "S")) and not ("--worktree" in args or krotkie(args, "W"))
         if not tylko_stage:
@@ -395,6 +405,7 @@ def wewnetrzne(tok: list[str]) -> tuple[str | None, str | None]:
 
 def normalizuj(command: str) -> str:
     """Łączy linie kontynuowane (` albo \\ na końcu linii) i zamienia pełną ścieżkę git.exe na „git”."""
+    command = heredoc(command, POWLOKI_C | POWLOKI_PS | {"cmd"}, set())
     command = re.sub(r"[`\\]\r?\n", " ", command)
     for rx in GIT_SCIEZKA:
         command = rx.sub(" git ", command)

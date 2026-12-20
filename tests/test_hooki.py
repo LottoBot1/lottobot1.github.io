@@ -318,6 +318,21 @@ class ObejsciaGitTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.ocen(cmd))
 
+    def test_rtk_podpolecenia_i_heredoc(self):
+        f = "-" + "f"
+        for cmd in (f"rtk bypass git push --force origin main", "rtk proxy git reset --hard", f"rtk err git push {f}",
+                    f"bash <<'EOF'\ngit push {f}\nEOF", f"pwsh <<EOF\nGit push --force\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ocen(cmd), "blokada")
+        self.assertEqual(self.ocen("git switch --discard-changes main"), "pytanie")
+        self.assertEqual(self.ocen(f"git switch {f} main"), "pytanie")
+
+    def test_tresc_commitu_w_heredoc_to_tekst(self):
+        msg = "git commit -F - <<'EOF'\nOpis\n\ngit push --force i `git reset --hard` są blokowane\n> privacy.html\nEOF"
+        self.assertIsNone(self.ocen(msg.replace("git commit -F -", "cat")))
+        self.assertIsNone(P.decyzja({"tool_name": "Bash", "tool_input": {"command": msg.replace("git commit -F -", "cat")},
+                                     "cwd": str(ROOT)}, str(ROOT)))
+
     def test_pytanie_jako_json_ask(self):
         payload = json.dumps({"tool_input": {"command": "git restore app.js"}, "cwd": str(ROOT)})
         r = subprocess.run([sys.executable, str(HOOKS / "straz_git.py")], input=payload.encode(), capture_output=True)
@@ -344,7 +359,10 @@ class ZapisPowlokaTest(unittest.TestCase):
                     "node -e \"require('fs').writeFileSync('privacy.html','')\"", "git checkout -- privacy.html",
                     "cd supabase && sed -i s/a/b/ schema.sql", "rtk sed -i s/a/b/ privacy.html",
                     f"echo x > {ROOT.as_posix()}/privacy.html", "cp x .well-known/assetlinks.json",
-                    "bash -c \"echo x > privacy.html\""):
+                    "bash -c \"echo x > privacy.html\"", "rtk bypass sed -i s/a/b/ privacy.html",
+                    "rtk proxy cp x.sql supabase/", "env -i sed -i s/a/b/ privacy.html",
+                    "sudo -u x cp a CNAME", "python - <<'EOF'\nopen('privacy.html', 'w').write('x')\nEOF",
+                    "bash <<'EOF'\nsed -i s/a/b/ privacy.html\nEOF"):
             with self.subTest(cmd=cmd):
                 out = self.ask(cmd)
                 self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
@@ -365,7 +383,9 @@ class ZapisPowlokaTest(unittest.TestCase):
                     "grep x privacy.html > /tmp/out.txt", "ls .github/workflows", "git show HEAD:privacy.html | head",
                     "curl -s https://typer49.pl/privacy.html", "python scripts/update_data.py",
                     'git commit -m "privacy.html: poprawka"', "echo x > notes.txt", "cp a.js b.js",
-                    "Get-Content privacy.html", "Select-String -Path supabase/*.sql -Pattern x"):
+                    "Get-Content privacy.html", "Select-String -Path supabase/*.sql -Pattern x",
+                    "cp privacy.html C:/kopie/privacy.html", "Copy-Item privacy.html -Destination C:/kopie/",
+                    "cat > notatka.txt <<'EOF'\necho x > privacy.html\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.ask(cmd))
 
@@ -378,12 +398,13 @@ class SupabaseMcpTest(unittest.TestCase):
 
     def test_zawsze_pyta(self):
         for t in ("apply_migration", "deploy_edge_function", "create_edge_function_secret", "pause_project",
-                  "merge_branch"):
+                  "merge_branch", "update_project_settings", "nowa_akcja_zmieniajaca"):
             with self.subTest(t=t):
                 self.assertEqual(self.ask(t)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def test_odczyt_bez_pytania(self):
-        for t in ("list_tables", "query_logs", "get_edge_function", "list_migrations", "get_advisors"):
+        for t in ("list_tables", "query_logs", "get_edge_function", "list_migrations", "get_advisors", "search_docs",
+                  "generate_typescript_types"):
             with self.subTest(t=t):
                 self.assertIsNone(self.ask(t))
 

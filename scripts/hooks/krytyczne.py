@@ -60,6 +60,45 @@ def opis(rel: str) -> str | None:
     return None
 
 
+# Podpolecenia rtk, po których następuje całe inne polecenie (rtk bypass git …, rtk proxy cp …).
+RTK_PODPOLECENIA = {"proxy", "bypass", "test", "err", "summary"}
+
+HEREDOC = re.compile(r"""<<(-?)\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)\2""")
+
+
+def heredoc(command: str, powloki: set[str], interpretery: set[str]) -> str:
+    """Treść heredoc (<<'EOF' … EOF): dla powłoki zostaje (linie = polecenia), dla interpretera (python, node…)
+    jest doklejana do linii polecenia jako jeden segment (bez separatorów), dla innych (cat, git commit -F -,
+    tee) jest pomijana – to tekst, nie polecenia (np. opis commitu z „git push --force”)."""
+    lines = command.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        m = HEREDOC.search(line)
+        if not m:
+            out.append(line)
+            i += 1
+            continue
+        tag, dash = m.group(3), m.group(1)
+        j = i + 1
+        while j < len(lines) and (lines[j].lstrip("\t") if dash else lines[j]).rstrip("\r") != tag:
+            j += 1
+        body = lines[i + 1:j]
+        przed = re.split(r"&&|\|\||[;|]", line[:m.start()])[-1].split()
+        while przed and (przed[0].lower() in {"rtk", "&", "command", "env", "sudo", "exec", "time"}
+                         | RTK_PODPOLECENIA or "=" in przed[0] or przed[0].startswith("-")):
+            przed = przed[1:]
+        prog = re.split(r"[\\/]", przed[0])[-1].lower().removesuffix(".exe") if przed else ""
+        if prog in powloki:
+            out += [line, *body]
+        elif prog in interpretery:
+            out.append(line + " " + re.sub(r"&&|\|\||[;|&`\n]|\$\(", " ", " ".join(body)))
+        else:
+            out.append(line)
+        i = j + 1
+    return "\n".join(out)
+
+
 def opis_lub_katalog(rel: str) -> str | None:
     """Jak opis(), ale też katalog z plikami krytycznymi (cel kopiowania / przenoszenia)."""
     return opis(rel) or KATALOGI.get(rel.rstrip("/").lower())

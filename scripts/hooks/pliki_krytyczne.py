@@ -6,8 +6,9 @@ Rejestrowany dla trzech grup narzędzi (.claude/settings.json):
 - Bash|PowerShell – zapis do pliku krytycznego poleceniem powłoki: przekierowanie > / >>, tee, sed -i,
   perl -i, cp/mv/Copy-Item/Move-Item…, Set-Content/Out-File/Add-Content, [IO.File]::Write…,
   python/node/bash/pwsh… z nazwą pliku krytycznego, git checkout/restore/apply pliku krytycznego;
-- Supabase MCP – apply_migration, deploy_edge_function, create_edge_function_secret, zmiany projektu
-  (gałęzie, pauza…) zawsze; execute_sql, gdy zapytanie nie jest samym odczytem (SELECT).
+- Supabase MCP – każda akcja poza odczytem (list_*, get_*, search_*, query_logs, generate_typescript_types),
+  m.in. apply_migration, deploy_edge_function, create_edge_function_secret, gałęzie, pauza; execute_sql,
+  gdy zapytanie nie jest samym odczytem (SELECT).
 Właściciel zatwierdza każdą taką operację. Pozostałe: brak decyzji (zwykłe uprawnienia).
 Odczyt plików krytycznych (cat, grep, sed -n, git diff, testy) nie pyta. Tylko biblioteka standardowa.
 """
@@ -20,7 +21,8 @@ import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from krytyczne import KRYTYCZNE, opis, opis_lub_katalog, wzgledna  # noqa: E402,F401  (KRYTYCZNE – dla testów)
+from krytyczne import (KRYTYCZNE, RTK_PODPOLECENIA, heredoc, opis, opis_lub_katalog,  # noqa: E402,F401
+                       wzgledna)  # KRYTYCZNE – dla testów
 
 # ---------- Edit / Write ----------
 
@@ -49,6 +51,18 @@ INTERPRETERY = {"python", "python3", "py", "node", "deno", "bun", "ruby", "perl"
 PREFIKSY = {"rtk", "&", "command", "env", "sudo", "exec", "nohup", "time", "xargs", "call", "start"}
 NET_IO = re.compile(r"\[(?:system\.)?io\.file\]::\s*(?:write|append|copy|move|delete|replace|create|open)|"
                     r"writealltext|writealllines|writeallbytes|appendalltext|appendalllines", re.I)
+KOPIUJACE = {"cp", "copy", "copy-item", "cpi", "xcopy", "robocopy", "install", "rsync"}
+
+
+def cel_kopii(args: list[str]) -> str:
+    """Cel kopiowania: wartość -Destination albo ostatni argument (kopia Z pliku krytycznego nie pyta)."""
+    for i, a in enumerate(args):
+        if a.lower() in ("-destination", "-dest") and i + 1 < len(args):
+            return args[i + 1]
+    pos = [a for a in args if not a.startswith("-")]
+    return pos[-1] if pos else ""
+
+
 GIT_PISZACE = {"checkout", "restore", "apply", "am", "mv", "rm", "stash"}
 
 
@@ -67,8 +81,16 @@ def nazwa(tok: str) -> str:
 
 
 def bez_prefiksow(tok: list[str]) -> list[str]:
+    """Zdejmuje prefiksy z opcjami (rtk bypass, env -i, sudo -u x, VAR=1 …) przed właściwym poleceniem."""
     while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
+        rtk = nazwa(tok[0]) == "rtk"
         tok = tok[1:]
+        if rtk and tok and tok[0].lower() in RTK_PODPOLECENIA:
+            tok = tok[1:]
+        while tok and (tok[0].startswith("-") or tok[0].isdigit()):
+            if tok[0] in ("-u", "-g", "-n", "--user", "--group", "--unset") and len(tok) > 1:
+                tok = tok[1:]          # opcja z wartością (sudo -u x, env -u ZMIENNA)
+            tok = tok[1:]
     return tok
 
 
@@ -95,6 +117,8 @@ def katalog_po_cd(cur: str | None, arg: str) -> str | None:
 
 def decyzja_powloki(command: str, root: str, cwd: str | None) -> str | None:
     cur = cwd or root
+    command = heredoc(command, {"bash", "sh", "zsh", "pwsh", "powershell", "cmd"},
+                      {"python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"})
     for seg in SEP.split(command):
         seg = seg.strip()
         if not seg:
@@ -124,6 +148,8 @@ def decyzja_powloki(command: str, root: str, cwd: str | None) -> str | None:
             )
             if pisze:
                 tekst = bez_wejscia if cmd == "git" or NET_IO.search(seg) else " ".join(tok[1:])
+                if cmd in KOPIUJACE:
+                    tekst = cel_kopii(tok[1:])
                 trafione = krytyczne_w(tekst, root, cur, katalogi=cmd in PISZACE)
         if trafione:
             lista = ", ".join(f"{rel} ({what})" for rel, what in trafione[:3])
@@ -136,6 +162,8 @@ def decyzja_powloki(command: str, root: str, cwd: str | None) -> str | None:
 ZAWSZE_MCP = {"apply_migration", "deploy_edge_function", "create_edge_function_secret", "delete_edge_function",
               "create_branch", "delete_branch", "merge_branch", "reset_branch", "rebase_branch",
               "pause_project", "restore_project", "create_project"}
+# akcje tylko do odczytu (poza list_*, get_*, search_*); każda inna akcja Supabase MCP pyta
+ODCZYT_MCP = {"query_logs", "generate_typescript_types"}
 ODCZYT_START = re.compile(r"^(?:select|with|explain|show|table|values)\b", re.I)
 ZMIANA = re.compile(
     r"\b(?:insert|update|delete|merge|upsert|truncate|alter|create|drop|grant|revoke|comment|call|do|copy|vacuum|"
@@ -178,7 +206,8 @@ def decyzja_mcp(tool: str, ti: dict) -> str | None:
     if "supabase" not in tool.lower():
         return None
     akcja = tool.rsplit("__", 1)[-1]
-    if akcja in ZAWSZE_MCP:
+    if akcja in ZAWSZE_MCP or not (akcja == "execute_sql" or akcja in ODCZYT_MCP
+                                   or akcja.startswith(("list_", "get_", "search_"))):
         return f"Zmiana w Supabase ({akcja}) – właściciel zatwierdza każdą zmianę w bazie i funkcjach."
     if akcja == "execute_sql" and not tylko_odczyt(str(ti.get("query") or "")):
         return ("Zapytanie SQL, które nie jest samym odczytem (SELECT) – właściciel zatwierdza każdą zmianę w bazie "
