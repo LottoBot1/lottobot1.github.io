@@ -316,6 +316,31 @@ class DocsTest(unittest.TestCase):
         self.assertIn("find _site -type f -name '*.md' -delete", wf)
 
 
+class SourcesTest(unittest.TestCase):
+    """supabase/, scripts/, tests/ nie są publikowane na stronie – Strażnik: 404 (audyt 16.12.2026, NISKIE 10)."""
+
+    def test_wszystkie_404_bez_alarmu(self):
+        self.assertIsNone(M.sources_problem({u: 404 for u in M.SOURCE_URLS}))
+
+    def test_plik_dostepny_alarm(self):
+        st = {u: 404 for u in M.SOURCE_URLS}
+        st[M.SOURCE_URLS[0]] = 200
+        p = M.sources_problem(st)
+        self.assertIn("supabase/schema.sql (HTTP 200)", p)
+        self.assertIn("Złóż stronę", p)
+        self.assertIn("HTTP None", M.sources_problem({M.SOURCE_URLS[1]: None}))
+
+    def test_sprawdzane_katalogi(self):
+        for d in ("/supabase/", "/scripts/", "/tests/"):
+            self.assertTrue(any(d in u for u in M.SOURCE_URLS), d)
+        self.assertFalse(any("/promo/" in u for u in M.SOURCE_URLS))   # promo/ zostaje na stronie
+
+    def test_automat_usuwa_katalogi(self):
+        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "update-data.yml").read_text(encoding="utf-8")
+        self.assertIn("rm -rf _site/supabase _site/scripts _site/tests", wf)
+        self.assertNotIn("_site/promo", wf)
+
+
 if __name__ == "__main__":
     unittest.main()
 

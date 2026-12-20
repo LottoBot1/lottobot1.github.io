@@ -1,64 +1,209 @@
 #!/usr/bin/env python3
-"""Hook Claude Code (PreToolUse, Edit|Write|MultiEdit|NotebookEdit): pliki krytyczne Typer49.
+"""Hook Claude Code (PreToolUse): pliki krytyczne i zmiany w bazie Typer49 – decyzja „ask”.
 
-Dla plików bazy, polityki prywatności, Digital Asset Links, automatów GitHuba, CNAME, manifestu
-i przyszłych plików płatności zwraca decyzję „ask” – właściciel zatwierdza każdą edycję.
-Pozostałe pliki: brak decyzji (zwykłe uprawnienia). Tylko biblioteka standardowa.
-Nowy plik krytyczny = nowa reguła w KRYTYCZNE.
+Rejestrowany dla trzech grup narzędzi (.claude/settings.json):
+- Edit|Write|MultiEdit|NotebookEdit – edycja pliku z listy KRYTYCZNE (krytyczne.py);
+- Bash|PowerShell – zapis do pliku krytycznego poleceniem powłoki: przekierowanie > / >>, tee, sed -i,
+  perl -i, cp/mv/Copy-Item/Move-Item…, Set-Content/Out-File/Add-Content, [IO.File]::Write…,
+  python/node/bash/pwsh… z nazwą pliku krytycznego, git checkout/restore/apply pliku krytycznego;
+- Supabase MCP – apply_migration, deploy_edge_function, create_edge_function_secret, zmiany projektu
+  (gałęzie, pauza…) zawsze; execute_sql, gdy zapytanie nie jest samym odczytem (SELECT).
+Właściciel zatwierdza każdą taką operację. Pozostałe: brak decyzji (zwykłe uprawnienia).
+Odczyt plików krytycznych (cat, grep, sed -n, git diff, testy) nie pyta. Tylko biblioteka standardowa.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import shlex
 import sys
 
-# (regex na ścieżce względem katalogu projektu, z „/”, opis do pytania)
-KRYTYCZNE = [
-    (re.compile(r"^supabase/.+\.sql$", re.I), "plik SQL bazy Supabase"),
-    (re.compile(r"^privacy\.html$", re.I), "polityka prywatności (RODO)"),
-    (re.compile(r"^\.well-known/assetlinks\.json$", re.I), "Digital Asset Links aplikacji Android"),
-    (re.compile(r"^\.github/workflows/", re.I), "automat GitHub Actions (publikacja, Strażnik)"),
-    (re.compile(r"^CNAME$"), "domena strony (CNAME)"),
-    (re.compile(r"^manifest\.webmanifest$", re.I), "manifest aplikacji (PWA / Google Play)"),
-    (re.compile(r"billing|payment|platnos|płatnoś", re.I), "plik płatności"),
-]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from krytyczne import KRYTYCZNE, opis, opis_lub_katalog, wzgledna  # noqa: E402,F401  (KRYTYCZNE – dla testów)
+
+# ---------- Edit / Write ----------
 
 
-def wzgledna(path: str, root: str) -> str | None:
-    """Ścieżka względem projektu z „/”, albo None, gdy plik jest poza projektem."""
-    if not path:
-        return None
-    full = os.path.normcase(os.path.abspath(os.path.join(root, path)))
-    base = os.path.normcase(os.path.abspath(root))
+def decyzja_pliku(ti: dict, root: str) -> str | None:
+    rel = wzgledna(str(ti.get("file_path") or ti.get("notebook_path") or ""), root)
+    what = opis(rel) if rel else None
+    return f"Plik krytyczny ({what}): {rel} – właściciel zatwierdza każdą edycję." if what else None
+
+
+# ---------- Bash / PowerShell ----------
+
+SEP = re.compile(r"&&|\|\||(?<![>&\d])&(?![>&\d])|[;|\n]")
+# przekierowanie do pliku: >plik, > plik, >>plik, 2>plik, &>plik (nie 2>&1)
+REDIR_OUT = re.compile(r"""(?:^|[^<>&\d-])(?:\d|&)?>>?\|?(?!&)\s*(["']?)([^\s"'|;&<>()]+)\1""")
+REDIR_IN = re.compile(r"""<\s*(["']?)[^\s"'|;&<>()]+\1""")
+SCIEZKA = re.compile(r"""[A-Za-z]:[\\/][^\s"'|;&<>(),]*|[^\s"'|;&<>(),=]+""")
+PISZACE = {
+    "tee", "cp", "mv", "install", "rsync", "ln", "dd", "truncate", "touch", "copy", "move", "xcopy", "robocopy",
+    "ren", "rename", "rm", "del", "erase", "unlink", "shred",
+    "set-content", "add-content", "out-file", "clear-content", "new-item", "copy-item", "move-item",
+    "rename-item", "remove-item", "sc", "ac", "cpi", "mi", "rni", "ni", "ri", "clc",
+}
+INTERPRETERY = {"python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php", "bash", "sh", "zsh",
+                "pwsh", "powershell", "cmd", "invoke-expression", "iex"}
+PREFIKSY = {"rtk", "&", "command", "env", "sudo", "exec", "nohup", "time", "xargs", "call", "start"}
+NET_IO = re.compile(r"\[(?:system\.)?io\.file\]::\s*(?:write|append|copy|move|delete|replace|create|open)|"
+                    r"writealltext|writealllines|writeallbytes|appendalltext|appendalllines", re.I)
+GIT_PISZACE = {"checkout", "restore", "apply", "am", "mv", "rm", "stash"}
+
+
+def slowa(segment: str) -> list[str]:
     try:
-        rel = os.path.relpath(full, base)
-    except ValueError:                 # inny dysk w Windows
-        return None
-    if rel == os.curdir or rel.startswith(os.pardir):
-        return None
-    # normcase zmienia wielkość liter w Windows – odtwórz oryginalną końcówkę ścieżki
-    orig = os.path.abspath(os.path.join(root, path))
-    return orig[len(orig) - len(rel):].replace("\\", "/")
+        tok = shlex.split(segment, posix=True)
+    except ValueError:
+        tok = segment.split()
+    tok = [t.strip("(){}") for t in tok]
+    return [t for t in tok if t]
 
 
-def opis(rel: str) -> str | None:
-    for rx, what in KRYTYCZNE:
-        if rx.search(rel):
-            return what
+def nazwa(tok: str) -> str:
+    base = re.split(r"[\\/]", tok)[-1].lower()
+    return base[:-4] if base.endswith(".exe") else base
+
+
+def bez_prefiksow(tok: list[str]) -> list[str]:
+    while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
+        tok = tok[1:]
+    return tok
+
+
+def krytyczne_w(text: str, root: str, cur: str | None, katalogi: bool = False) -> list[tuple[str, str]]:
+    found = []
+    for m in SCIEZKA.finditer(text):
+        cand = m.group(0).strip(".,:") if not m.group(0).startswith(".") else m.group(0).rstrip(",:")
+        if not cand or cand.startswith("-") and not cand.startswith("--"):
+            continue
+        cand = cand.split("=", 1)[-1] if cand.startswith("--") else cand
+        rel = wzgledna(cand, root, cur)
+        what = (opis_lub_katalog(rel) if katalogi else opis(rel)) if rel else None
+        if what and (rel, what) not in found:
+            found.append((rel, what))
+    return found
+
+
+def katalog_po_cd(cur: str | None, arg: str) -> str | None:
+    if cur is None or not arg or arg == "-" or "$" in arg or "%" in arg:
+        return None
+    from krytyczne import msys_na_windows
+    return os.path.normpath(os.path.join(cur, msys_na_windows(os.path.expanduser(arg))))
+
+
+def decyzja_powloki(command: str, root: str, cwd: str | None) -> str | None:
+    cur = cwd or root
+    for seg in SEP.split(command):
+        seg = seg.strip()
+        if not seg:
+            continue
+        tok = bez_prefiksow(slowa(seg))
+        if not tok:
+            continue
+        cmd = nazwa(tok[0])
+        if cmd in ("cd", "set-location", "pushd", "sl", "chdir"):
+            cur = katalog_po_cd(cur, tok[-1]) if len(tok) > 1 else None
+            if cur is None:
+                cur = root            # nieznany katalog – sprawdzamy dalej względem projektu
+            continue
+        trafione: list[tuple[str, str]] = []
+        for m in REDIR_OUT.finditer(seg):
+            trafione += krytyczne_w(m.group(2), root, cur)
+        bez_wejscia = REDIR_IN.sub(" ", seg)
+        if not trafione:
+            pisze = (
+                cmd in PISZACE
+                or (cmd == "sed" and any(re.match(r"^-(?:[a-zA-Z]*i|-in-place)", t) for t in tok[1:]))
+                or (cmd == "perl" and any(re.match(r"^-[a-zA-Z]*i", t) for t in tok[1:]))
+                or cmd in INTERPRETERY
+                or bool(NET_IO.search(seg))
+                or (cmd == "git" and len(tok) > 1 and tok[1].lower() in GIT_PISZACE)
+                or any(nazwa(t) in ("set-content", "add-content", "out-file", "tee-object") for t in tok)
+            )
+            if pisze:
+                tekst = bez_wejscia if cmd == "git" or NET_IO.search(seg) else " ".join(tok[1:])
+                trafione = krytyczne_w(tekst, root, cur, katalogi=cmd in PISZACE)
+        if trafione:
+            lista = ", ".join(f"{rel} ({what})" for rel, what in trafione[:3])
+            return f"Polecenie może zmienić plik krytyczny: {lista} – właściciel zatwierdza każdą zmianę."
     return None
 
 
+# ---------- Supabase MCP ----------
+
+ZAWSZE_MCP = {"apply_migration", "deploy_edge_function", "create_edge_function_secret", "delete_edge_function",
+              "create_branch", "delete_branch", "merge_branch", "reset_branch", "rebase_branch",
+              "pause_project", "restore_project", "create_project"}
+ODCZYT_START = re.compile(r"^(?:select|with|explain|show|table|values)\b", re.I)
+ZMIANA = re.compile(
+    r"\b(?:insert|update|delete|merge|upsert|truncate|alter|create|drop|grant|revoke|comment|call|do|copy|vacuum|"
+    r"analyze|refresh|lock|reindex|cluster|security|import|set|reset|discard|listen|notify|unlisten|prepare|"
+    r"execute|deallocate|begin|commit|rollback|savepoint|abort|into|checkpoint)\b", re.I)
+# wywołania funkcji ze skutkami (pg_cron, pg_net, Vault, administracja) i funkcje projektu, które coś zmieniają
+FUNKCJE_SKUTKI = re.compile(
+    r"\b(?:cron|net|vault|auth|storage|extensions|supabase_functions|realtime|pgsodium)\s*\.\s*\w+\s*\(|"
+    r"\b(?:dblink\w*|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|setval|nextval|lo_\w+|pg_advisory\w*|"
+    r"set_config|pg_notify|pg_switch_wal|pg_rotate_logfile|pg_create\w*|pg_drop\w*|pg_promote|pg_file_\w+|"
+    r"pg_stat_reset\w*|pg_logical_\w+|pg_replication_\w+|txid_current|"
+    r"accept_group_rules|create_group|delete_my_account|draws_night_tick|join_group|process_draws|push_draw_check|"
+    r"push_subscribe|push_test|request_draws|sessions_cleanup|bets_limit|bets_ranked|handle_new_user|reports_limit)"
+    r"\s*\(", re.I)
+
+
+def bez_komentarzy_i_tekstow(sql: str) -> str:
+    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
+    sql = re.sub(r"--[^\n]*", " ", sql)
+    sql = re.sub(r"\$([A-Za-z_]\w*)?\$.*?\$\1\$", " '' ", sql, flags=re.S)   # $$ … $$, $tag$ … $tag$
+    sql = re.sub(r"(?:[eE])?'(?:[^']|'')*'", " '' ", sql)
+    sql = re.sub(r'"(?:[^"]|"")*"', " x ", sql)                                # identyfikatory w cudzysłowie
+    return sql
+
+
+def tylko_odczyt(sql: str) -> bool:
+    czysty = bez_komentarzy_i_tekstow(sql)
+    zdania = [z.strip().lstrip("(").strip() for z in czysty.split(";")]
+    zdania = [z for z in zdania if z]
+    if not zdania:
+        return False
+    for z in zdania:
+        if not ODCZYT_START.match(z) or ZMIANA.search(z) or FUNKCJE_SKUTKI.search(z) \
+                or re.search(r"\bfor\s+(?:update|share|no\s+key|key)\b", z, re.I):
+            return False
+    return True
+
+
+def decyzja_mcp(tool: str, ti: dict) -> str | None:
+    if "supabase" not in tool.lower():
+        return None
+    akcja = tool.rsplit("__", 1)[-1]
+    if akcja in ZAWSZE_MCP:
+        return f"Zmiana w Supabase ({akcja}) – właściciel zatwierdza każdą zmianę w bazie i funkcjach."
+    if akcja == "execute_sql" and not tylko_odczyt(str(ti.get("query") or "")):
+        return ("Zapytanie SQL, które nie jest samym odczytem (SELECT) – właściciel zatwierdza każdą zmianę w bazie "
+                "(także test cofany na końcu).")
+    return None
+
+
+# ---------- wspólne ----------
+
+
 def decyzja(data: dict, root: str) -> dict | None:
+    tool = str(data.get("tool_name") or "")
     ti = data.get("tool_input") or {}
-    rel = wzgledna(str(ti.get("file_path") or ti.get("notebook_path") or ""), root)
-    what = opis(rel) if rel else None
-    if not what:
+    if tool in ("Bash", "PowerShell"):
+        powod = decyzja_powloki(str(ti.get("command") or ""), root, data.get("cwd"))
+    elif tool.startswith("mcp__"):
+        powod = decyzja_mcp(tool, ti)
+    else:
+        powod = decyzja_pliku(ti, root)
+    if not powod:
         return None
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
-        "permissionDecisionReason": f"Plik krytyczny ({what}): {rel} – właściciel zatwierdza każdą edycję.",
+        "permissionDecisionReason": powod,
     }}
 
 
@@ -68,7 +213,11 @@ def main() -> int:
     except ValueError:
         return 0
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
-    out = decyzja(data, root)
+    try:
+        out = decyzja(data, root)
+    except Exception as e:            # noqa: BLE001 – błąd analizy = pytanie, nie cicha zgoda
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                      "permissionDecisionReason": f"Hook plików krytycznych: błąd analizy ({type(e).__name__})."}}
     if out:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stdout.write(json.dumps(out, ensure_ascii=False))

@@ -276,12 +276,163 @@ class RecenzentBashTest(unittest.TestCase):
                 self.assertFalse(R.dozwolone(c))
 
 
+class ObejsciaGitTest(unittest.TestCase):
+    """Audyt 16.12.2026, ŚREDNIE 4: obejścia strażnika git (wielkość liter, prefiksy, powłoki, aliasy)."""
+
+    def ocen(self, cmd):
+        return G.ocen(cmd, str(ROOT))[0]
+
+    def test_obejscia_zablokowane(self):
+        f = "-" + "f"                      # bez dosłownego „push -f” w kodzie testu
+        for cmd in (f"Git push --force", f"GIT PUSH {f} origin main", f"rtk git push --force", f"& git push {f}",
+                    f'& "C:\\Program Files\\Git\\cmd\\git.exe" push {f}', f"C:/Program\\ Files/Git/cmd/git.exe push {f}",
+                    f"/usr/bin/git push {f}", f"git.EXE push {f}", f'bash -c "git push {f}"', f"sh -lc 'cd /tmp && git push {f}'",
+                    f"powershell -Command git push --force", f'cmd /c "git reset --hard"', f"(git push {f})",
+                    f"$(git push {f})", f"echo `git push {f}`", f"eval 'git push {f}'", f"iex 'git push {f}'",
+                    f"Invoke-Command -ScriptBlock {{ git push {f} }}", f"command git reset --hard",
+                    f"env GIT_TRACE=1 git push {f}", f"nice -n 5 git push {f}", f"sudo git clean -fdx", f"wsl git push {f}",
+                    f"git push `\n --force", f"git --git-dir .git push {f}",
+                    f"git -c alias.x=push x {f}", f"git -c Alias.y='!git push' y", f"git config alias.p 'push {f}'",
+                    "git update-ref -d refs/heads/main", "git push --mirror", "git push origin --prune",
+                    "git push origin --delete main", "git stash drop", "git stash clear"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ocen(cmd), "blokada")
+
+    def test_pytania(self):
+        for cmd in ("git checkout -- .", "git checkout .", "git checkout -f main", "git restore app.js", "git restore .",
+                    "bash -c 'git restore x'", "gh api -X DELETE repos/a/b/git/refs/heads/last-good",
+                    "gh api repos/a/b/git/refs -f ref=refs/heads/x -f sha=1",
+                    "gh api --method PATCH repos/a/b/branches/main/protection", "gh repo delete a/b",
+                    "gh api graphql -f query='mutation{x}'", "powershell -EncodedCommand ZQBjAGgAbwA="):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ocen(cmd), "pytanie")
+
+    def test_zwykla_praca_bez_pytan(self):
+        for cmd in ("git status", "git checkout main", "git switch -c x", "git restore --staged app.js", "git stash",
+                    "git stash list", "git stash pop", "git config --get alias.x", "git config user.name",
+                    "git -c core.quotepath=false status", "git push --delete origin porzadek-md", "git fetch --prune",
+                    "gh run list", "gh run view 1 --log | grep x", "gh api repos/a/b/actions/runs",
+                    "gh api graphql -f query='query{viewer{login}}'", "git merge --ff-only origin/main",
+                    "powershell -NoProfile -Command \"Get-Date -Format 'yyyy-MM-dd HH:mm'\"",
+                    "python scripts/hooks/straz_git.py", "node --test tests/*.test.js"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.ocen(cmd))
+
+    def test_pytanie_jako_json_ask(self):
+        payload = json.dumps({"tool_input": {"command": "git restore app.js"}, "cwd": str(ROOT)})
+        r = subprocess.run([sys.executable, str(HOOKS / "straz_git.py")], input=payload.encode(), capture_output=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(json.loads(r.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_blokada_wielka_litera_kod_2(self):
+        payload = json.dumps({"tool_input": {"command": "Git reset --hard"}, "cwd": str(ROOT)})
+        r = subprocess.run([sys.executable, str(HOOKS / "straz_git.py")], input=payload.encode(), capture_output=True)
+        self.assertEqual(r.returncode, 2)
+
+
+class ZapisPowlokaTest(unittest.TestCase):
+    """Audyt 16.12.2026, ŚREDNIE 5a: zapis do plików krytycznych poleceniem powłoki → ask."""
+
+    def ask(self, cmd, tool="Bash"):
+        return P.decyzja({"tool_name": tool, "tool_input": {"command": cmd}, "cwd": str(ROOT)}, str(ROOT))
+
+    def test_pyta_bash(self):
+        for cmd in ("echo x > privacy.html", "echo x >> supabase/schema.sql", "cat > .github/workflows/x.yml <<'EOF'",
+                    "tee privacy.html < a", "cat a | tee -a manifest.webmanifest", "sed -i 's/a/b/' privacy.html",
+                    "sed -Ei 's/a/b/' supabase/x.sql", "perl -pi -e 's/a/b/' CNAME", "cp /tmp/x.sql supabase/",
+                    "mv privacy.html old.html", "python fix.py privacy.html",
+                    "node -e \"require('fs').writeFileSync('privacy.html','')\"", "git checkout -- privacy.html",
+                    "cd supabase && sed -i s/a/b/ schema.sql", "rtk sed -i s/a/b/ privacy.html",
+                    f"echo x > {ROOT.as_posix()}/privacy.html", "cp x .well-known/assetlinks.json",
+                    "bash -c \"echo x > privacy.html\""):
+            with self.subTest(cmd=cmd):
+                out = self.ask(cmd)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_pyta_powershell(self):
+        for cmd in ("Set-Content privacy.html 'x'", "'x' | Out-File -FilePath .github/workflows/a.yml",
+                    "(Get-Content privacy.html) -replace 'a','b' | Set-Content privacy.html",
+                    "Add-Content supabase/a.sql 'x'", "Copy-Item C:/tmp/a.yml .github/workflows/",
+                    "Move-Item manifest.webmanifest m.bak", "[IO.File]::WriteAllText('privacy.html', 'x')",
+                    "[System.IO.File]::AppendAllText(\"CNAME\", 'x')"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.ask(cmd, "PowerShell"))
+
+    def test_odczyt_bez_pytania(self):
+        for cmd in ("cat privacy.html", "grep -n x supabase/*.sql", "sed -n 1,20p .github/workflows/update-data.yml",
+                    "git diff main -- privacy.html", "git add privacy.html supabase/x.sql", "git log -p -- privacy.html",
+                    "node --test tests/*.test.js", 'python -m unittest discover -s tests -p "test_*.py"',
+                    "grep x privacy.html > /tmp/out.txt", "ls .github/workflows", "git show HEAD:privacy.html | head",
+                    "curl -s https://typer49.pl/privacy.html", "python scripts/update_data.py",
+                    'git commit -m "privacy.html: poprawka"', "echo x > notes.txt", "cp a.js b.js",
+                    "Get-Content privacy.html", "Select-String -Path supabase/*.sql -Pattern x"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.ask(cmd))
+
+
+class SupabaseMcpTest(unittest.TestCase):
+    """Audyt 16.12.2026, ŚREDNIE 5b: zmiany w Supabase przez MCP → ask; sam odczyt (SELECT) bez pytania."""
+
+    def ask(self, tool, **ti):
+        return P.decyzja({"tool_name": "mcp__claude_ai_Supabase__" + tool, "tool_input": ti}, str(ROOT))
+
+    def test_zawsze_pyta(self):
+        for t in ("apply_migration", "deploy_edge_function", "create_edge_function_secret", "pause_project",
+                  "merge_branch"):
+            with self.subTest(t=t):
+                self.assertEqual(self.ask(t)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_odczyt_bez_pytania(self):
+        for t in ("list_tables", "query_logs", "get_edge_function", "list_migrations", "get_advisors"):
+            with self.subTest(t=t):
+                self.assertIsNone(self.ask(t))
+
+    def test_execute_sql_zmiana_pyta(self):
+        for q in ("insert into t values (1)", "update profiles set nick = null", "delete from reports",
+                  "do $$ begin raise exception 'WYNIK_TESTU %', 1; end $$;", "select cron.alter_job(1, active := false)",
+                  "select request_draws()", "select 1; drop table x", "select * into t2 from t",
+                  "select net.http_get('x')", "select set_config('role','x',false)", "begin; select 1; rollback;",
+                  "select * from bets for update", "with d as (delete from x returning *) select * from d",
+                  "grant select on x to anon", "select public.delete_my_account()", "vacuum", ""):
+            with self.subTest(q=q):
+                self.assertIsNotNone(self.ask("execute_sql", query=q))
+
+    def test_execute_sql_select_bez_pytania(self):
+        for q in ("select 1", "select * from cron.job_run_details d join cron.job j using (jobid) where d.status <> 'x'",
+                  "with t as (select game, max(no) from public.draws group by game) select * from t",
+                  "select count(*) filter (where error_msg is not null) from net._http_response",
+                  "-- komentarz: delete\nselect 'drop table x' as tekst", "select case when 1=1 then 'a' else 'b' end",
+                  "select push_health()", "explain select * from bets", "SELECT x FROM y WHERE z = 'update'"):
+            with self.subTest(q=q):
+                self.assertIsNone(self.ask("execute_sql", query=q))
+
+    def test_inny_serwer_mcp_bez_pytania(self):
+        self.assertIsNone(P.decyzja({"tool_name": "mcp__claude_ai_Gmail__send_message", "tool_input": {}}, str(ROOT)))
+
+
+class WspolnaListaTest(unittest.TestCase):
+    """Audyt 16.12.2026, ŚREDNIE 5c: jedna lista KRYTYCZNE dla wszystkich wejść hooka."""
+
+    def test_jedna_lista(self):
+        K = load("krytyczne")
+        self.assertIs(P.KRYTYCZNE, sys.modules["krytyczne"].KRYTYCZNE)
+        self.assertEqual([r.pattern for r, _ in P.KRYTYCZNE], [r.pattern for r, _ in K.KRYTYCZNE])
+        self.assertNotIn("KRYTYCZNE = [", (HOOKS / "pliki_krytyczne.py").read_text(encoding="utf-8"))
+
+
 class SettingsTest(unittest.TestCase):
     def test_hooki_zarejestrowane(self):
         s = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        cmds = {h["matcher"]: h["hooks"][0]["command"] for h in s["hooks"]["PreToolUse"]}
+        cmds = {h["matcher"]: " ".join(x["command"] for x in h["hooks"]) for h in s["hooks"]["PreToolUse"]}
         self.assertIn("straz_git.py", cmds["Bash|PowerShell"])
+        self.assertIn("pliki_krytyczne.py", cmds["Bash|PowerShell"])
         self.assertIn("pliki_krytyczne.py", cmds["Edit|Write|MultiEdit|NotebookEdit"])
+        mcp = [m for m in cmds if "upabase" in m]
+        self.assertEqual(len(mcp), 1)
+        self.assertIn("pliki_krytyczne.py", cmds[mcp[0]])
+        import re as _re
+        for name in ("mcp__claude_ai_Supabase__execute_sql", "mcp__supabase__apply_migration"):
+            self.assertTrue(_re.fullmatch(mcp[0], name), name)
         self.assertIn("recenzent_bash.py", (ROOT / ".claude" / "agents" / "recenzent.md").read_text(encoding="utf-8"))
 
 

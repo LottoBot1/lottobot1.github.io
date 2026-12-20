@@ -2,8 +2,15 @@
 """Hook Claude Code (PreToolUse, Bash/PowerShell): strażnik poleceń git w Typer49.
 
 Czyta z stdin JSON hooka ({"tool_name", "tool_input": {"command"}, "cwd", ...}).
-- Zawsze blokuje: git push z --force / -f / --force-with-lease / +refspec, push do last-good,
-  git reset --hard, git clean -f, git branch -D.
+- Zawsze blokuje: git push z --force / -f / --force-with-lease / +refspec / --mirror / --prune, push do
+  last-good i usuwanie main, git reset --hard, git clean -f, git branch -D, git update-ref -d,
+  git stash drop/clear, aliasy z wiersza poleceń (git -c alias.…) i ustawianie aliasów (git config alias.…).
+- Pyta właściciela („ask”): git checkout -- / git checkout . / git checkout -f, git restore (poza samym
+  --staged), gh api z metodą inną niż GET (zmiany refów, gałęzi, reguł), gh repo delete/rename/archive,
+  powershell -EncodedCommand (treści nie da się sprawdzić).
+- Rozpoznaje git bez względu na wielkość liter (PowerShell), z pełną ścieżką do git.exe, po prefiksach
+  (rtk, &, command, env, sudo, VAR=…, nawiasy, $(…)) i wewnątrz bash -c / sh -c / powershell -c /
+  pwsh -Command / cmd /c / eval / iex.
 - Przy „git commit” sprawdza zmiany w stage (a gdy w tym samym poleceniu jest „git add” albo
   „commit -a” – też zmiany w plikach i nowe pliki), przy „git push” – commity, których nie ma na
   zdalnym repozytorium. Szuka sekretów i plików z kluczami; blokuje z krótkim komunikatem (plik + rodzaj),
@@ -45,7 +52,19 @@ PLIKI = [
 # JWT z rolą inną niż service_role (np. anon) jest przepuszczany zawsze.
 DOZWOLONE: list[re.Pattern] = []
 
-SEP = re.compile(r"&&|\|\||[;|\n]")
+SEP = re.compile(r"&&|\|\||(?<![>&\d])&(?![>&\d])|[;|\n`]|\$\(")
+# pełna ścieżka do git(.exe): "C:\Program Files\Git\cmd\git.exe", C:/.../git.exe, /usr/bin/git → git
+GIT_SCIEZKA = [
+    re.compile(r"""(["'])[^"'\n]*[\\/]git(?:\.exe)?\1""", re.I),
+    re.compile(r"""(?<![\w./\\-])(?:\\\s|[^\s"'|;&<>()])*[\\/]git(?:\.exe)?(?=[\s)]|$)""", re.I),
+]
+# prefiksy przed właściwym poleceniem (rtk git …, & git …, command git …, env A=1 git …)
+PREFIKSY = {"rtk", "&", ".", "command", "builtin", "env", "sudo", "exec", "nohup", "time", "nice", "xargs",
+            "call", "start", "invoke-command", "icm", "wsl"}
+POWLOKI_C = {"bash", "sh", "zsh", "dash", "ksh", "git-bash"}
+POWLOKI_PS = {"powershell", "pwsh"}
+OPCJE_Z_WARTOSCIA = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env",
+                     "--exec-path"}
 
 
 def jwt_role(segment: str) -> str | None:
@@ -136,6 +155,8 @@ def tokens(segment: str) -> list[str]:
         tok = shlex.split(segment, posix=True)
     except ValueError:
         tok = segment.split()
+    tok = [t.strip("(){}") for t in tok]
+    tok = [t for t in tok if t]
     out, skip = [], False
     for t in tok:
         if skip:
@@ -149,21 +170,44 @@ def tokens(segment: str) -> list[str]:
     return out
 
 
+def nazwa(tok: str) -> str:
+    """Nazwa programu bez katalogu i .exe, małymi literami (Git.EXE, C:/…/git.exe → git)."""
+    base = re.split(r"[\\/]", tok)[-1].lower()
+    return base[:-4] if base.endswith(".exe") else base
+
+
+def bez_prefiksow(tok: list[str]) -> list[str]:
+    """Zdejmuje prefiksy (rtk, &, env A=1, sudo, nice -n 5, xargs -n1 …) przed właściwym poleceniem."""
+    while tok and (nazwa(tok[0]) in PREFIKSY or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
+        tok = tok[1:]
+        while tok and (tok[0].startswith("-") or tok[0].isdigit()):   # opcje prefiksu
+            tok = tok[1:]
+    return tok
+
+
+class Alias(Exception):
+    """git -c alias.x=… – alias z wiersza poleceń mógłby ukryć dowolne podpolecenie."""
+
+
 def git_cmd(tok: list[str]) -> tuple[str | None, list[str], str | None]:
     """(podpolecenie, argumenty, katalog z -C) dla segmentu zaczynającego się od git."""
-    if not tok or tok[0].lower() not in ("git", "git.exe"):
+    if not tok or nazwa(tok[0]) != "git":
         return None, [], None
     i, cdir = 1, None
     while i < len(tok) and tok[i].startswith("-"):
-        if tok[i] in ("-C", "-c") and i + 1 < len(tok):
-            if tok[i] == "-C":
+        opt = tok[i].split("=", 1)[0]
+        val = tok[i].split("=", 1)[1] if "=" in tok[i] else (tok[i + 1] if i + 1 < len(tok) else "")
+        if opt in ("-c", "--config-env") and val.lower().lstrip().startswith("alias."):
+            raise Alias()
+        if opt in OPCJE_Z_WARTOSCIA and "=" not in tok[i] and i + 1 < len(tok):
+            if opt == "-C":
                 cdir = tok[i + 1]
             i += 2
         else:
             i += 1
     if i >= len(tok):
         return None, [], cdir
-    return tok[i], tok[i + 1:], cdir
+    return tok[i].lower(), tok[i + 1:], cdir
 
 
 def krotkie(args: list[str], letter: str) -> bool:
@@ -175,14 +219,77 @@ def zawsze_blokuj(sub: str, args: list[str]) -> str | None:
         if any(a == "--force" or a.startswith("--force-with-lease") or a == "--force-if-includes" for a in args) \
                 or krotkie(args, "f") or any(a.startswith("+") for a in args):
             return "git push z wymuszeniem (--force / -f / --force-with-lease / +gałąź) jest zabroniony."
+        if "--mirror" in args:
+            return "git push --mirror jest zabroniony (nadpisuje i usuwa gałęzie na GitHubie)."
+        if "--prune" in args:
+            return "git push --prune jest zabroniony (usuwa gałęzie na GitHubie, także last-good)."
         if any("last-good" in a for a in args):
             return "Push do gałęzi last-good jest zabroniony (ustawia ją tylko automat publikacji)."
+        pos = [a for a in args if not a.startswith("-")]
+        if ("--delete" in args or krotkie(args, "d")) and any(a.split(":")[-1] in ("main", "refs/heads/main")
+                                                               for a in pos[1:]) \
+                or any(a.startswith(":") and a[1:] in ("main", "refs/heads/main") for a in pos[1:]):
+            return "Usuwanie gałęzi main na GitHubie jest zabronione."
     if sub == "reset" and "--hard" in args:
         return "git reset --hard jest zabroniony (robi to tylko właściciel)."
     if sub == "clean" and ("--force" in args or krotkie(args, "f")):
         return "git clean -f jest zabroniony (robi to tylko właściciel)."
     if sub == "branch" and (krotkie(args, "D") or ("--delete" in args and ("--force" in args or krotkie(args, "f")))):
         return "git branch -D jest zabroniony (lokalne gałęzie usuwa tylko właściciel)."
+    if sub == "update-ref" and ("-d" in args or "--delete" in args or "--stdin" in args):
+        return "git update-ref -d / --stdin jest zabroniony (usuwa lub przestawia gałęzie z pominięciem zabezpieczeń)."
+    if sub == "stash" and args and args[0].lower() in ("drop", "clear"):
+        return "git stash drop / clear jest zabroniony (bezpowrotnie usuwa schowane zmiany – robi to tylko właściciel)."
+    if sub == "config" and any(a.lower().startswith("alias.") for a in args) \
+            and not any(a in ("--get", "--get-all", "--get-regexp", "-l", "--list") for a in args):
+        return "Ustawianie aliasów git (git config alias.…) jest zabronione – alias mógłby ukryć zabronione polecenie."
+    return None
+
+
+def zapytaj_git(sub: str, args: list[str]) -> str | None:
+    """Polecenia git, które mogą bezpowrotnie skasować niezapisane zmiany – pytamy właściciela."""
+    if sub == "checkout" and ("--" in args or "." in args or "--force" in args or krotkie(args, "f")
+                              or "-p" in args or "--patch" in args):
+        return "git checkout -- / . / -f nadpisuje niezapisane zmiany w plikach – zatwierdź, jeśli to zamierzone."
+    if sub == "restore":
+        tylko_stage = ("--staged" in args or krotkie(args, "S")) and not ("--worktree" in args or krotkie(args, "W"))
+        if not tylko_stage:
+            return "git restore nadpisuje niezapisane zmiany w plikach – zatwierdź, jeśli to zamierzone."
+    return None
+
+
+GH_ZAPIS = {"post", "put", "patch", "delete"}
+
+
+def zapytaj_gh(tok: list[str]) -> str | None:
+    """gh api zmieniające repozytorium (refy, gałęzie, reguły…) i gh repo delete/rename/archive – pytamy."""
+    if len(tok) < 2 or nazwa(tok[0]) != "gh":
+        return None
+    sub = tok[1].lower()
+    if sub == "repo" and len(tok) > 2 and tok[2].lower() in ("delete", "rename", "archive", "edit"):
+        return f"gh repo {tok[2].lower()} zmienia repozytorium na GitHubie – zatwierdź, jeśli to zamierzone."
+    if sub != "api":
+        return None
+    args = tok[2:]
+    metoda = None
+    for i, a in enumerate(args):
+        if a in ("-X", "--method") and i + 1 < len(args):
+            metoda = args[i + 1].lower()
+        elif a.startswith("--method="):
+            metoda = a.split("=", 1)[1].lower()
+        elif a.startswith("-X") and len(a) > 2:
+            metoda = a[2:].lower()
+    pola = any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=",
+                                                                                       "--input="))
+               for a in args)
+    if any(a.lower() == "graphql" for a in args):
+        if any("mutation" in a.lower() for a in args):
+            return "gh api graphql z mutacją zmienia dane na GitHubie – zatwierdź, jeśli to zamierzone."
+        return None
+    if metoda in GH_ZAPIS or (metoda is None and pola):
+        cel = next((a for a in args if not a.startswith("-") and "/" in a), "?")
+        return (f"gh api {(metoda or 'post').upper()} {cel} zmienia dane na GitHubie (np. gałęzie, refy, reguły) – "
+                f"zatwierdź, jeśli to zamierzone.")
     return None
 
 
@@ -259,23 +366,78 @@ def sprawdz_push(cwd: str, args: list[str], scalone: list[str] | None = None) ->
     return found
 
 
-def decyzja(command: str, cwd: str) -> str | None:
-    """Powód blokady albo None (przepuść)."""
+def wewnetrzne(tok: list[str]) -> tuple[str | None, str | None]:
+    """Treść polecenia uruchamianego przez inną powłokę: (polecenie, None) albo (None, powód pytania)."""
+    prog = nazwa(tok[0])
+    rest = tok[1:]
+    if prog in POWLOKI_C:
+        for i, a in enumerate(rest):
+            if re.match(r"^-[a-zA-Z]*c[a-zA-Z]*$", a) and i + 1 < len(rest):
+                return rest[i + 1], None
+        return None, None
+    if prog in POWLOKI_PS:
+        for i, a in enumerate(rest):
+            low = a.lower()
+            if low in ("-e", "-ec", "-enc") or (low.startswith("-e") and "-encodedcommand".startswith(low) and len(low) > 3):
+                return None, "powershell -EncodedCommand – treści polecenia nie da się sprawdzić."
+            if low == "-c" or (len(low) > 2 and "-command".startswith(low)):
+                return " ".join(rest[i + 1:]), None
+        return None, None
+    if prog == "cmd":
+        for i, a in enumerate(rest):
+            if a.lower() in ("/c", "/k", "/r"):
+                return " ".join(rest[i + 1:]), None
+        return None, None
+    if prog in ("eval", "iex", "invoke-expression"):
+        return " ".join(rest), None
+    return None, None
+
+
+def normalizuj(command: str) -> str:
+    """Łączy linie kontynuowane (` albo \\ na końcu linii) i zamienia pełną ścieżkę git.exe na „git”."""
+    command = re.sub(r"[`\\]\r?\n", " ", command)
+    for rx in GIT_SCIEZKA:
+        command = rx.sub(" git ", command)
+    return command
+
+
+def ocen(command: str, cwd: str | None, glebokosc: int = 0) -> tuple[str | None, str | None]:
+    """("blokada", powód) / ("pytanie", powód) / (None, None)."""
+    if glebokosc > 4:
+        return "pytanie", "zbyt głęboko zagnieżdżone polecenie – nie da się go sprawdzić."
     cur, add_przed, scalone = cwd, False, []
-    for seg in SEP.split(command):
-        tok = tokens(seg.strip())
+    pytanie = None
+    for seg in SEP.split(normalizuj(command)):
+        tok = bez_prefiksow(tokens(seg.strip()))
         if not tok:
             continue
-        if tok[0].lower() in ("cd", "set-location", "pushd", "sl"):
+        if nazwa(tok[0]) in ("cd", "set-location", "pushd", "sl", "chdir"):
             cur = katalog(cur, tok[-1]) if len(tok) > 1 else None
             continue
-        sub, args, cdir = git_cmd(tok)
+        inner, pyt = wewnetrzne(tok)
+        if pyt:
+            pytanie = pytanie or pyt
+        if inner:
+            k, p = ocen(inner, cur, glebokosc + 1)
+            if k == "blokada":
+                return k, p
+            pytanie = pytanie or p
+            continue
+        pyt = zapytaj_gh(tok)
+        if pyt:
+            pytanie = pytanie or pyt
+            continue
+        try:
+            sub, args, cdir = git_cmd(tok)
+        except Alias:
+            return "blokada", "aliasy git z wiersza poleceń (git -c alias.…) są zabronione – mogłyby ukryć zabronione polecenie."
         if not sub:
             continue
         where = katalog(cur, cdir) if cdir else cur
         powod = zawsze_blokuj(sub, args)
         if powod:
-            return powod
+            return "blokada", powod
+        pytanie = pytanie or zapytaj_git(sub, args)
         if sub == "add":
             add_przed = True
         elif sub == "merge":
@@ -286,9 +448,21 @@ def decyzja(command: str, cwd: str) -> str | None:
                 lista = "; ".join(f"{p}: {k}" for p, k in found[:5])
                 more = f" (i {len(found) - 5} więcej)" if len(found) > 5 else ""
                 co = "Commit" if sub == "commit" else "Push"
-                return (f"{co} zablokowany – możliwy sekret: {lista}{more}. Usuń go ze zmian; jeśli to fałszywy alarm, "
-                        f"dopisz wyjątek do DOZWOLONE w scripts/hooks/straz_git.py.")
-    return None
+                return "blokada", (f"{co} zablokowany – możliwy sekret: {lista}{more}. Usuń go ze zmian; jeśli to "
+                                   f"fałszywy alarm, dopisz wyjątek do DOZWOLONE w scripts/hooks/straz_git.py.")
+    return ("pytanie", pytanie) if pytanie else (None, None)
+
+
+def decyzja(command: str, cwd: str) -> str | None:
+    """Powód blokady albo None (przepuść albo tylko pytanie)."""
+    k, p = ocen(command, cwd)
+    return p if k == "blokada" else None
+
+
+def pytanie(command: str, cwd: str) -> str | None:
+    """Powód pytania właściciela albo None."""
+    k, p = ocen(command, cwd)
+    return p if k == "pytanie" else None
 
 
 def main() -> int:
@@ -297,19 +471,26 @@ def main() -> int:
     except ValueError:
         return 0
     command = str((data.get("tool_input") or {}).get("command") or "")
-    if "git" not in command:
+    if not re.search(r"git|\bgh\b|-e(?:nc|c)?\b|-encodedcommand", command, re.I):
         return 0
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
-        powod = decyzja(command, cwd)
+        rodzaj, powod = ocen(command, cwd)
     except Exception as e:            # noqa: BLE001 – błąd sprawdzania commita/pusha = blokada
         opis = str(e) if isinstance(e, BladSprawdzania) else type(e).__name__
-        powod = (f"nie udało się sprawdzić zmian przed git commit / git push ({opis}). "
-                 f"Uruchom polecenie git osobno, w katalogu repozytorium (bez cd ze zmiennymi).")
-    if powod:
+        rodzaj, powod = "blokada", (f"nie udało się sprawdzić zmian przed git commit / git push ({opis}). "
+                                    f"Uruchom polecenie git osobno, w katalogu repozytorium (bez cd ze zmiennymi).")
+    if rodzaj == "blokada":
         sys.stderr.reconfigure(encoding="utf-8")
         sys.stderr.write(f"Strażnik git: {powod}\n")
         return 2
+    if rodzaj == "pytanie":
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": f"Strażnik git: {powod}",
+        }}, ensure_ascii=False))
     return 0
 
 

@@ -169,6 +169,9 @@ jobs:
           mkdir _site
           git archive "$CODE" | tar -x -C _site
           rm -rf _site/data _site/.github _site/.claude
+          # Kod bazy, skrypty automatów i testy nie są częścią strony (audyt 16.12.2026, NISKIE 10;
+          # Strażnik sprawdza, że zwracają 404). promo/ zostaje – z niego wgrywamy grafiki do Play Console.
+          rm -rf _site/supabase _site/scripts _site/tests
           # Pliki i katalogi z kropką (np. .gitignore) nie trafiają na stronę – poza .well-known
           # (assetlinks.json: Digital Asset Links dla aplikacji Android, v2.9.21).
           find _site -mindepth 1 -name '.*' ! -name '.well-known' -prune -exec rm -rf {} +
@@ -178,6 +181,9 @@ jobs:
           git archive origin/main data | tar -x -C _site
           [ -f _site/.well-known/assetlinks.json ] || echo "::warning::Brak .well-known/assetlinks.json w publikowanej stronie."
           if [ -n "$(find _site -type f -name '*.md' -print -quit)" ]; then echo "::error::W publikowanej stronie zostały pliki .md."; exit 1; fi
+          for d in supabase scripts tests; do
+            if [ -e "_site/$d" ]; then echo "::error::W publikowanej stronie został katalog $d/."; exit 1; fi
+          done
           echo "Kod: $(git rev-parse --short "$CODE") · wyniki: $(git rev-parse --short origin/main)"
           if [ "$TEST_RESULT" = "success" ]; then
             git push -q -f origin "$GITHUB_SHA:refs/heads/last-good"

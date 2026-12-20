@@ -259,6 +259,19 @@ def docs_problem(status: int | None) -> str | None:
             f"trafiła na stronę – sprawdź krok „Złóż stronę” w automacie publikacji.")
 
 
+# Kod bazy, skrypty i testy nie są publikowane na stronie (audyt 16.12.2026, NISKIE 10) – po jednym pliku z katalogu.
+SOURCE_URLS = [f"{SITE}/supabase/schema.sql", f"{SITE}/scripts/update_data.py", f"{SITE}/tests/time.test.js"]
+
+
+def sources_problem(statuses: dict[str, int | None]) -> str | None:
+    """{adres: kod HTTP} → problem, gdy któryś plik z supabase/, scripts/ lub tests/ nie zwraca 404."""
+    zle = [f"{url} (HTTP {code})" for url, code in statuses.items() if code != 404]
+    if not zle:
+        return None
+    return (f"Pliki repozytorium, których nie publikujemy, są dostępne na stronie: {', '.join(zle)}. Powinny zwracać "
+            f"404 – sprawdź krok „Złóż stronę” w automacie publikacji (usuwa supabase/, scripts/, tests/).")
+
+
 def fetch_text(url: str, timeout: int = 30) -> tuple[int | None, str, str]:
     """(kod HTTP, Content-Type, treść); błąd HTTP nie jest wyjątkiem."""
     req = urllib.request.Request(url, headers={"User-Agent": "typer49-monitor", "Cache-Control": "no-cache"})
@@ -414,6 +427,14 @@ def main() -> int:
             problems.append(p)
     except Exception as e:                           # noqa: BLE001
         notes.append(f"Nie udało się sprawdzić {DOCS_URL} ({e}).")
+
+    # 1c. Kod bazy, skrypty i testy nie mogą być na stronie
+    try:
+        p = sources_problem({url: fetch_text(url)[0] for url in SOURCE_URLS})
+        if p:
+            problems.append(p)
+    except Exception as e:                           # noqa: BLE001
+        notes.append(f"Nie udało się sprawdzić plików supabase/, scripts/, tests/ na stronie ({e}).")
 
     # 2. automat wyników
     try:
