@@ -182,22 +182,127 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px; }
 .row-gap { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .row-gap .input { flex: 1 1 160px; }
 
-/* ---------- hero ---------- */
-.hero {
-  text-align: center; padding: 22px 16px;
-  background: linear-gradient(135deg, rgba(124,92,255,.35), rgba(34,211,238,.18)), var(--card);
+/* ---------- Start v2 (K26, v2.9.28) ----------
+   Kolory tylko dla ekranu Start; reszta aplikacji bez zmian. Kontrast WCAG AA w obu motywach (tekst ≥ 4,5:1).
+   Kafelki licznika są ciemniejsze niż na makiecie (biel 14% dawała 4,27:1 dla małych podpisów). */
+:root {
+  --home-a: #120d26; --home-b: #1b1340;
+  --hero-a: #5b3bdc; --hero-b: #3a2399; --hero-tile: rgba(26,15,80,.28);
+  --home-card: #211a40; --home-text: #f1eeff; --home-muted: #b3abd3; --home-line: rgba(255,255,255,.10);
+  --home-link: #b9a9ff; --home-tile: #2b2350; --home-ico: #352a66;
+  --home-shadow: 0 6px 20px rgba(0,0,0,.35);
+  --home-warn-bg: #3a2b0c; --home-warn: #ffd58a;
+  --blob1: rgba(74,53,160,.45); --blob2: rgba(90,42,85,.45);
 }
-.hero-label { font-size: .8rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); }
-.countdown { font-size: clamp(2rem, 9vw, 3.2rem); font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0; letter-spacing: 1px; }
-.countdown small { font-size: .45em; color: var(--muted); font-weight: 600; margin: 0 4px 0 2px; }
-.hero-date { color: var(--muted); }
+@media (prefers-color-scheme: light) {
+  :root {
+    --home-a: #f6f4ff; --home-b: #ece7ff;
+    --hero-a: #6a48f0; --hero-b: #4a2ec2;
+    --home-card: #ffffff; --home-text: #1d1838; --home-muted: #5d5878; --home-line: #e7e3f7;
+    --home-link: #5b3fd9; --home-tile: #f7f5ff; --home-ico: #efeaff;
+    --home-shadow: 0 6px 20px rgba(74,46,194,.10);
+    --home-warn-bg: #fff4e0; --home-warn: #8a5a00;
+    --blob1: rgba(201,187,255,.45); --blob2: rgba(255,217,240,.45);
+  }
+}
+/* tło ekranu: gradient i 2 miękkie plamy (gradient zamiast filter: blur – taniej dla telefonu) */
+.home-bg { display: none; position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: linear-gradient(160deg, var(--home-a), var(--home-b)); }
+body.on-home .home-bg { display: block; }
+.home-bg i { position: absolute; width: 320px; height: 320px; border-radius: 50%; }
+.home-bg i:first-child { top: -110px; right: -120px; background: radial-gradient(closest-side, var(--blob1), transparent); animation: drift 18s ease-in-out infinite alternate; }
+.home-bg i:last-child { bottom: 70px; left: -140px; background: radial-gradient(closest-side, var(--blob2), transparent); animation: drift 22s ease-in-out infinite alternate-reverse; }
+@keyframes drift { to { transform: translate(30px, 40px) scale(1.1); } }
+@keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tick { 50% { opacity: .75; } }
+@keyframes drop { from { transform: translateY(-14px) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes shine { to { transform: translateX(350%); } }
+
+#view-home {
+  --card: var(--home-card); --card-b: var(--home-line); --text: var(--home-text); --muted: var(--home-muted);
+  --link: var(--home-link); --chip: var(--home-tile); --shadow: var(--home-shadow);
+  color: var(--text); animation: none;
+}
+#view-home .card { animation: rise .35s ease-out .1s both; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#view-home .card-head { align-items: center; }
+#view-home .card-head h2 { font-size: 1rem; }
+#view-home .link-btn { margin: -10px 0; font-weight: 600; text-decoration: none; }
+/* kule: jeden ciemniejszy kolor na dziesiątkę, biała cyfra ≥ 4,5:1 */
+#view-home .ball {
+  background: radial-gradient(circle at 32% 26%, rgba(255,255,255,.4) 0 5%, rgba(255,255,255,0) 26%), var(--c1);
+  text-shadow: none; box-shadow: inset 0 -3px 6px rgba(0,0,0,.18);
+}
+#view-home .ball.d0 { --c1: #b45309; }
+#view-home .ball.d1 { --c1: #1d4ed8; }
+#view-home .ball.d2 { --c1: #be123c; }
+#view-home .ball.d3 { --c1: #15803d; }
+#view-home .ball.d4 { --c1: #6d28d9; }
+
+#view-home .hero {
+  position: relative; overflow: hidden; padding: 16px; border: 0; border-radius: 24px; color: #fff;
+  background: linear-gradient(135deg, var(--hero-a), var(--hero-b)); box-shadow: 0 12px 28px rgba(74,46,194,.30); animation-delay: 0s;
+}
+#view-home .hero::before { content: ""; position: absolute; top: -70px; right: -50px; width: 180px; height: 180px; border-radius: 50%; background: rgba(255,255,255,.10); }
+#view-home .hero > * { position: relative; }
+#view-home .hero.stale { filter: saturate(.55); }
+.hero-label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.new-tag { position: relative; overflow: hidden; padding: 2px 7px; border-radius: 6px; background: #fff; color: #5b3fd9; font-size: .69rem; font-weight: 800; }
+.countdown { display: flex; gap: 8px; margin: 10px 0 6px; }
+.cd { width: 62px; padding: 7px 0; border-radius: 12px; text-align: center; background: var(--hero-tile); }
+.cd b { display: block; font-size: 26px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cd small { display: block; margin-top: 2px; font-size: .69rem; font-weight: 500; }
+.cd.sec b { animation: tick 1s steps(1) infinite; }
+.hero-date { font-size: .78rem; font-weight: 500; }
+.hero-res.line { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.25); }
+.hero-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; margin: 0 0 8px; }
+.hero-res:not(.line) .hero-row { margin-top: 12px; }
+.hero-row .g { font-size: .9rem; font-weight: 700; }
+.hero-row .d { font-size: .75rem; font-weight: 500; }
+.hero-none { margin: 0; font-size: .85rem; }
+#view-home .hero .balls { gap: 6px; }
+#view-home .hero .ball { width: 38px; height: 38px; font-size: .95rem; border: 1.5px solid rgba(255,255,255,.55); }
+.hero-chip { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; padding: 7px 12px; border-radius: 16px; background: #fff; color: #1d1838; font-size: .78rem; font-weight: 600; }
+.hero-chip i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #1f9d55; }
+.hero-res:not(.line) .hero-date { margin-top: 10px; }
+/* nowe wyniki – raz: kule wpadają po kolei, „NOWE” ma 3 przebiegi połysku (klasę .fresh zdejmuje app.js) */
+#hero.fresh .ball { animation: drop .42s cubic-bezier(.2,1.4,.4,1) both; }
+#hero.fresh .ball:nth-child(1) { animation-delay: .10s; }
+#hero.fresh .ball:nth-child(2) { animation-delay: .18s; }
+#hero.fresh .ball:nth-child(3) { animation-delay: .26s; }
+#hero.fresh .ball:nth-child(4) { animation-delay: .34s; }
+#hero.fresh .ball:nth-child(5) { animation-delay: .42s; }
+#hero.fresh .ball:nth-child(6) { animation-delay: .50s; }
+#hero.fresh .new-tag::after { content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 100%; background: linear-gradient(90deg, transparent, rgba(124,92,255,.35), transparent); animation: shine 2.4s ease-in-out 3; }
+
+.quick { display: grid; grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.q { min-height: 76px; padding: 10px 2px; border: 1px solid var(--card-b); border-radius: 16px; background: var(--card); color: var(--text); box-shadow: var(--shadow); font-size: .72rem; font-weight: 600; line-height: 1.2; display: flex; flex-direction: column; align-items: center; animation: rise .35s ease-out both; transition: transform .15s; }
+.q:active { transform: scale(.96); }
+.q:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.q i { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 11px; background: var(--home-ico); }
+.q svg { width: 20px; height: 20px; fill: var(--link); }
+.q:nth-child(2) { animation-delay: .05s; }
+.q:nth-child(3) { animation-delay: .1s; }
+.q:nth-child(4) { animation-delay: .15s; }
+
+.home-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.home-tiles > div { padding: 9px 4px; border-radius: 12px; background: var(--home-tile); text-align: center; }
+.home-tiles b { display: block; font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.home-tiles small { display: block; margin-top: 2px; line-height: 1.25; font-size: .72rem; color: var(--muted); }
+.home-foot { margin: 4px 0 8px; text-align: center; font-size: .75rem; color: var(--home-muted); }
+.offline-bar { margin-bottom: 12px; padding: 10px 12px; border-radius: 14px; background: var(--home-warn-bg); color: var(--home-warn); font-size: .82rem; font-weight: 600; line-height: 1.4; animation: rise .3s ease-out both; }
+.icon-btn:disabled { opacity: .4; cursor: default; }
+@media (max-width: 359px) {
+  .cd { width: 56px; }
+  #view-home .hero .ball { width: 34px; height: 34px; font-size: .85rem; }
+  #view-home .draw-row .when { min-width: 66px; }
+  #view-home .balls.xs { gap: 3px; flex-wrap: nowrap; }
+  #view-home .balls.xs .ball { width: 26px; height: 26px; }
+}
+@media (max-width: 339px) { .cd b { font-size: 22px; } }
+/* karty głównej nie widać (przewinięta, aplikacja w tle) – animacje ciągłe stoją */
+body.home-paused .home-bg i, body.home-paused .cd.sec b { animation-play-state: paused; }
 
 .alert { border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; font-size: .9rem; background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.35); }
 .alert.ok { background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.35); }
-
-.result-card .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; margin-bottom: 12px; }
-.result-card .title { font-weight: 700; font-size: 1rem; color: var(--text); }
-.result-card.plus .title { color: var(--plus-text); }
 
 /* ---------- balls ---------- */
 .balls { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -490,3 +595,8 @@ a { color: var(--link); }
 .member-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
 .member-nick { overflow-wrap: anywhere; min-width: 0; }
 .group-members .link-btn { font-size: .85rem; }
+
+/* „Ogranicz ruch” w ustawieniach urządzenia (v2.9.28) – bez animacji i przejść w całej aplikacji */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -18,7 +18,8 @@
   <!-- Ekran 18+: jeśli na tym urządzeniu już potwierdzono, nie pokazuj go nawet na chwilę (decyzję i tak podejmuje app.js) -->
   <script>try { var a = JSON.parse(localStorage.getItem('typer.adult')); if (a && a.v === 1) document.documentElement.classList.add('adult-ok'); } catch (e) {}</script>
 </head>
-<body class="app">
+<body class="app on-home">
+  <div class="home-bg" aria-hidden="true"><i></i><i></i></div>
   <div class="age-gate" id="ageGate" role="dialog" aria-modal="true" aria-labelledby="ageTitle">
     <div class="age-box">
       <span class="brand-ball" aria-hidden="true">49</span>
@@ -65,21 +66,34 @@
     <div class="preview-bar" id="previewBar" hidden>👁 Podgląd jako <b id="previewWho">użytkownik darmowy</b> (tylko na tym urządzeniu). <a href="?jako=normalnie">Wyłącz podgląd</a></div>
     <!-- START -->
     <section class="view active" id="view-home">
-      <div class="card hero">
-        <div class="hero-label">Następne losowanie</div>
-        <div class="countdown" id="countdown">–</div>
-        <div class="hero-date" id="nextDrawDate"></div>
+      <!-- Start v2 (K26, v2.9.28): karta główna ma 3 stany – start.js, renderHero() w app.js -->
+      <div class="offline-bar" id="offlineBar" role="status" hidden></div>
+      <div class="card hero" id="hero">
+        <h2 class="hero-label"><span id="heroLabel">Następne losowanie</span><span class="new-tag" id="heroNew" hidden>NOWE</span></h2>
+        <div id="heroCount">
+          <div class="countdown" id="countdown" role="timer">
+            <div class="cd"><b id="cdD">–</b><small id="cdDw">dni</small></div>
+            <div class="cd"><b id="cdH">–</b><small>godz.</small></div>
+            <div class="cd"><b id="cdM">–</b><small>min</small></div>
+            <div class="cd sec"><b id="cdS">–</b><small>sek.</small></div>
+          </div>
+          <div class="hero-date" id="nextDrawDate"></div>
+        </div>
+        <div class="hero-res line" id="heroRes"></div>
       </div>
       <div class="alert" id="missingAlert" hidden></div>
-      <div class="grid2">
-        <div class="card result-card" id="lastLotto"></div>
-        <div class="card result-card plus" id="lastPlus"></div>
+      <div class="quick" role="group" aria-label="Skróty">
+        <button class="q" data-goto="more" data-check><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></i>Sprawdź kupon</button>
+        <button class="q" data-goto="gen"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a1 1 0 0 0-1.41 0L1.29 18.96a1 1 0 0 0 0 1.41l2.34 2.34a1 1 0 0 0 1.41 0L16.7 11.05a1 1 0 0 0 0-1.41l-2.33-2.35zm-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z"/></svg></i>Zestawy</button>
+        <button class="q" data-goto="stats"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></i>Statystyki</button>
+        <button class="q" data-goto="rank"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></i>Grupy</button>
       </div>
       <div class="card" id="homeBets"></div>
       <div class="card">
         <div class="card-head"><h2>Ostatnie losowania</h2><span class="muted" id="recentGameLabel"></span></div>
         <div class="draw-list" id="recentDraws"></div>
       </div>
+      <p class="home-foot">Wyniki są losowe. Statystyki opisują przeszłość. 18+</p>
     </section>
 
     <!-- GENERATOR -->
@@ -253,7 +267,7 @@
         <span class="muted">›</span>
       </div>
 
-      <div class="card">
+      <div class="card" id="checkCard">
         <h2>Sprawdź kupon</h2>
         <p class="hint">Wpisz 6 liczb – sprawdzę ostatnie losowania i całą historię.</p>
         <div class="row-gap">
@@ -368,6 +382,7 @@
   <script src="zasady.js"></script>
 <script src="karta.js"></script>
 <script src="nawigacja.js"></script>
+  <script src="start.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

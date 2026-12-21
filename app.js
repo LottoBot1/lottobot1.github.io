@@ -67,17 +67,23 @@
     const t0 = Date.now();
     if (clock.busy || (!force && clock.last && t0 - clock.last >= 0 && t0 - clock.last < 60000)) return;
     clock.busy = true;
+    const abort = typeof AbortController === 'function' ? new AbortController() : null;
+    const limit = abort && setTimeout(() => abort.abort(), 10000);   // zawieszone zapytanie nie blokuje następnych
     try {
       const sent = Date.now();
-      const res = await fetch(`manifest.webmanifest?clock=${sent}`, { method: 'HEAD', cache: 'no-store' });
+      const res = await fetch(`manifest.webmanifest?clock=${sent}`, { method: 'HEAD', cache: 'no-store', ...(abort ? { signal: abort.signal } : {}) });
       const received = Date.now();
+      if (net.failed) { net.failed = false; netChanged(); refresh(false); }   // połączenie wróciło
       const offset = TT.measureOffset({ date: res.headers.get('Date'), age: res.headers.get('Age'), sent, received });
       if (offset !== null) {
         clock.saved = { offset, at: received }; clock.last = received;
         store.set('typer.clock', clock.saved);   // może się nie udać (np. tryb prywatny) – w pamięci i tak jest
       }
-    } catch { /* brak internetu – zostaje zapamiętana różnica (max 24 h) albo zegar telefonu */ }
-    finally { clock.busy = false; renderClockWarn(); }
+    } catch {   // brak internetu – zostaje zapamiętana różnica (max 24 h) albo zegar telefonu
+      // w tle system sam przerywa zapytania – to nie jest brak internetu
+      if (!net.failed && !document.hidden) { net.failed = true; netChanged(); }
+    }
+    finally { clearTimeout(limit); clock.busy = false; renderClockWarn(); }
   }
 
   const CLOCK_HELP = {
@@ -388,30 +394,96 @@
   const METHOD_LABEL = { stat: 'Według częstości', trend: 'Ważona częstość', random: 'Losowo', manual: 'Własne', system: 'System skrócony', ai: 'Import (stary program)', import: 'Import' };
 
   // ------------------------------------------------------------------ render: START
+  // Start v2 (K26): stan karty głównej i teksty – start.js. Licznik działa też bez danych losowań.
+  const TST = window.TyperStart;
+  const net = { failed: false };        // ostatnie zapytanie prosto do serwera (pomiar zegara) nie doszło
+  const isOnline = () => navigator.onLine !== false && !net.failed;
+  // animNo = numer losowania, którego kule już „wpadły”. Tylko w pamięci strony: nowy klucz w localStorage
+  // wymagałby dopisania w privacy.html pkt 4, więc po ponownym otwarciu aplikacji animacja pokazuje się znowu.
+  const hero = { html: null, shown: '', latest: null, animNo: null, timer: null };
+  const DAY_SHORT = ['niedz.', 'pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.'];
+  const dayShort = iso => DAY_SHORT[TT.weekday(iso)];
+
+  /** Pasek „Brak internetu” i wyszarzony przycisk odświeżania. */
+  function renderNet() {
+    const off = !isOnline(), bar = $('#offlineBar');
+    $('#refreshBtn').disabled = off;
+    const text = off ? TST.offlineText(state.data.lotto?.updated) : '';
+    if (bar.textContent !== text) bar.textContent = text;
+    bar.hidden = !off;
+  }
+  /** Zmiana stanu połączenia: pasek od razu, karta główna, gdy widać Start. */
+  function netChanged() { renderNet(); if (state.view === 'home') renderHome(); }
+
+  /** Kule „wpadają” tylko przy pierwszym pokazaniu wyników tego losowania – gdy nic ich nie zasłania. */
+  function startHeroAnim() {
+    const no = hero.latest?.no;
+    if (!no || hero.animNo === no || document.hidden || !document.documentElement.classList.contains('adult-ok')
+      || !$('#newsModal').hidden || !$('#confirmModal').hidden) return;
+    hero.animNo = no;
+    $('#hero').classList.add('fresh');
+    clearTimeout(hero.timer); hero.timer = setTimeout(stopHeroAnim, 8000);   // 3 przebiegi połysku × 2,4 s
+  }
+  /** Koniec animacji nowych wyników – inaczej ruszałaby od nowa przy każdym powrocie na Start. */
+  function stopHeroAnim() {
+    clearTimeout(hero.timer); hero.timer = null;
+    $('#hero').classList.remove('fresh');
+  }
+
+  /** Zakłady konta w skrócie: ile czeka, ile rozliczonych z ostatnim losowaniem, najwięcej trafień. */
+  function betsSummary(latest) {
+    const ev = hasAccount() ? state.bets.map(evalBet) : [];
+    const done = ev.filter(e => e.status === 'done' && e.date === latest?.date);
+    return { pending: ev.filter(e => e.status !== 'done').length, settled: done.length, best: done.reduce((m, e) => Math.max(m, e.best), 0) };
+  }
+
+  const heroKey = (st, next) => `${st}|${next.date}`;
+  function renderHero(at, st, latest, bets) {
+    const next = nextDrawTime(at), after = st === 'after', el = $('#hero');
+    hero.shown = heroKey(st, next); hero.latest = latest;
+    el.classList.toggle('stale', st === 'offline');
+    $('#heroLabel').textContent = after ? 'Wyniki losowania' : 'Następne losowanie';
+    $('#heroNew').hidden = !after;
+    $('#heroCount').hidden = after;
+    $('#nextDrawDate').textContent = `${dayName(next.date)}, ${fmtDate(next.date)}, ${DRAW_HOUR}:00 ${PL}`;
+
+    const row = (title, d, none) => `<div class="hero-row"><span class="g">${title}</span>${d
+      ? `<span class="d">${dayShort(d.date)} ${fmtShort(d.date)}${d.no ? ' · #' + d.no : ''}${d.manual ? ' · ręcznie' : ''}</span></div>${balls(d.nums)}`
+      : `</div><p class="hero-none">${none}</p>`}`;
+    let html;
+    if (after) {
+      const chip = TST.chipText({ account: hasAccount(), ...bets });
+      html = row(GAMES.lotto, latest)
+        + row(GAMES.lottoplus, drawByDate('lottoplus', latest.date), 'Czekam na wyniki Lotto Plus.')
+        + (chip ? `<div class="hero-chip"><i aria-hidden="true"></i><span>${chip}</span></div>` : '')
+        + `<div class="hero-date">Następne losowanie: ${dayName(next.date)}, ${fmtShort(next.date)}, ${DRAW_HOUR}:00 ${PL}</div>`;
+    } else {
+      html = row(`${st === 'offline' ? 'Ostatnie zapisane' : 'Ostatnie wyniki'} · ${GAMES[state.game]}`, draws().at(-1),
+        !state.data.lotto && st !== 'offline' ? 'Ładowanie wyników…' : 'Brak danych');
+    }
+    const box = $('#heroRes');
+    box.classList.toggle('line', !after);
+    if (html !== hero.html) { hero.html = html; box.innerHTML = html; }   // bez zmian = nie przerywaj animacji
+    if (after) startHeroAnim(); else stopHeroAnim();
+  }
+
   function renderHome() {
-    const at = now(), next = nextDrawTime(at);
-    $('#nextDrawDate').textContent = `${dayName(next.date)}, ${fmtDate(next.date)} o ${DRAW_HOUR}:00 ${PL}`;
+    const at = now(), latest = draws('lotto').at(-1) || null, bets = betsSummary(latest);
+    const st = TST.cardState({ now: at, online: isOnline(), latest });
+    renderHero(at, st, latest, bets);
+    $('#homeBets').hidden = !state.data.lotto;          // bez danych losowań nie ma czego podsumować
+    if (!state.data.lotto) return;
 
-    const resultCard = (key, el) => {
-      const d = draws(key).at(-1);
-      el.innerHTML = d ? `
-        <div class="meta"><span class="title">${GAMES[key]}</span><span>${d.no ? '#' + d.no + ' · ' : ''}${dayName(d.date)}, ${fmtDate(d.date)}${d.manual ? ' · ręcznie' : ''}</span></div>
-        ${balls(d.nums)}` : `<div class="meta"><span class="title">${GAMES[key]}</span></div><p class="muted">Brak danych</p>`;
-    };
-    resultCard('lotto', $('#lastLotto'));
-    resultCard('lottoplus', $('#lastPlus'));
-
-    // czy wynik ostatniego losowania już jest?
-    const lastS = lastDrawTime(at), last = lastS.time, lastIso = lastS.date, latest = draws('lotto').at(-1);
+    // czy wynik ostatniego losowania już jest? (bez internetu nie wiadomo – wystarczy żółty pasek)
+    const lastS = lastDrawTime(at), last = lastS.time, lastIso = lastS.date;
     const alert = $('#missingAlert');
-    if (latest && latest.date < lastIso) {
+    if (st !== 'offline' && latest && latest.date < lastIso) {
       const mins = Math.round((at - last) / 60000);
       alert.hidden = false; alert.className = 'alert';
       alert.innerHTML = mins < 180
         ? `⏳ Losowanie z ${fmtDate(lastIso)} odbyło się ${mins} min temu – wyniki pojawią się automatycznie wkrótce (zwykle do godziny). Możesz odświeżyć przyciskiem ↻.`
         : `⚠️ Brakuje wyników z ${fmtDate(lastIso)}. Automat spróbuje ponownie. Możesz też dodać wynik ręcznie w zakładce „Więcej”.`;
     } else alert.hidden = true;
-
 
     // podsumowanie zakładów (bez konta – krótka informacja, bez presji)
     if (!hasAccount()) {
@@ -420,34 +492,39 @@
         <div class="card-head"><h2>Twoje zakłady</h2></div>
         <p class="hint">Zakłady zapisujesz na darmowym koncie – wtedy aplikacja sama sprawdza je po losowaniu i widzisz je na każdym urządzeniu.${g ? ` Na tym urządzeniu masz ${g} ${plural(g, 'zakład zapisany', 'zakłady zapisane', 'zakładów zapisanych')} wcześniej bez konta – zobaczysz je w zakładce Zakłady.` : ''}</p>
         <div class="row-gap"><button class="btn sm" data-goto="bets">Dowiedz się więcej</button></div>`;
-    } else renderHomeBets(latest);
+    } else renderHomeBets(latest, bets);
     $('#recentGameLabel').textContent = GAMES[state.game];
     $('#recentDraws').innerHTML = draws().slice(-10).reverse().map(d => `
-      <div class="draw-row"><div class="when"><b>${fmtShort(d.date)}</b>${dayName(d.date).slice(0, 3)}.${d.no ? ' #' + d.no : ''}</div>${balls(d.nums, 'xs')}</div>`).join('') || '<p class="muted">Brak danych</p>';
+      <div class="draw-row"><div class="when"><b>${fmtShort(d.date)}</b>${dayShort(d.date)}${d.no ? ' #' + d.no : ''}</div>${balls(d.nums, 'xs')}</div>`).join('') || '<p class="muted">Brak danych</p>';
   }
 
-  function renderHomeBets(latest) {
-    const ev = state.bets.map(b => [b, evalBet(b)]);
-    const pending = ev.filter(([, e]) => e.status !== 'done');
-    const lastDone = ev.filter(([, e]) => e.status === 'done' && e.date === latest?.date);
-    const best = lastDone.reduce((m, [, e]) => Math.max(m, e.best), 0);
+  function renderHomeBets(latest, bets) {
     $('#homeBets').innerHTML = `
-      <div class="card-head"><h2>Twoje zakłady</h2><button class="btn sm" data-goto="bets">Zobacz wszystkie</button></div>
-      <div class="bet-res">
-        <span>Oczekujące: <b>${pending.length}</b></span>
-        ${latest ? `<span>Rozliczone z ${fmtShort(latest.date)}: <b>${lastDone.length}</b></span>` : ''}
-        ${lastDone.length ? `<span>Najwięcej trafień: <b>${best}</b></span>` : ''}
-      </div>
-      ${state.bets.length ? '' : '<p class="hint">Nie masz jeszcze zakładów – przejdź do zakładki Zestawy.</p>'}`;
+      <div class="card-head"><h2>Twoje zakłady</h2><button class="link-btn" data-goto="bets">Zobacz wszystkie</button></div>
+      <div class="home-tiles">${TST.tiles(bets).map(([n, label]) => `<div><b>${n}</b><small>${label}</small></div>`).join('')}</div>
+      ${!state.bets.length ? '<p class="hint">Nie masz jeszcze zakładów – przejdź do zakładki Zestawy.</p>'
+        : latest ? `<p class="note-line">Rozliczone i trafienia: losowanie z ${fmtShort(latest.date)}.</p>` : ''}`;
   }
 
+  /** Co sekundę; tylko gdy widać Start (oszczędność baterii). */
   function tickCountdown() {
-    const at = now(), next = nextDrawTime(at).time;
-    let s = Math.max(0, Math.floor((next - at) / 1000));
-    const d = Math.floor(s / 86400); s %= 86400;
-    const h = Math.floor(s / 3600); s %= 3600;
-    const m = Math.floor(s / 60); s %= 60;
-    $('#countdown').innerHTML = `${d ? `${d}<small>d</small>` : ''}${pad(h)}<small>h</small>${pad(m)}<small>m</small>${pad(s)}<small>s</small>`;
+    if (document.hidden || state.view !== 'home') return;
+    const at = now(), next = nextDrawTime(at);
+    // minęła 22:00 albo 24 h od losowania, a aplikacja jest otwarta – karta zmienia stan sama
+    const st = TST.cardState({ now: at, online: isOnline(), latest: hero.latest });
+    if (hero.shown !== heroKey(st, next)) renderHome();
+    else if (st === 'after') startHeroAnim();            // np. po zamknięciu ekranu 18+ albo „Co nowego”
+    const c = TST.countdown(next.time, at);
+    const put = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+    put('#cdD', String(c.d)); put('#cdDw', c.dayWord); put('#cdH', pad(c.h)); put('#cdM', pad(c.m)); put('#cdS', pad(c.s));
+  }
+
+  /** Animacje w tle i pulsowanie sekund stoją, gdy karty głównej nie widać. */
+  function watchHero() {
+    let visible = true;
+    const apply = () => document.body.classList.toggle('home-paused', !visible || document.hidden);
+    if ('IntersectionObserver' in window) new IntersectionObserver(es => { visible = es.at(-1).isIntersecting; apply(); }).observe($('#hero'));
+    document.addEventListener('visibilitychange', () => { apply(); tickCountdown(); });
   }
 
   // ------------------------------------------------------------------ render: GENERATOR
@@ -1633,10 +1710,13 @@
   // ------------------------------------------------------------------ nawigacja i zdarzenia
   /** fromHistory = ekran z przycisku „Wstecz”/„Dalej” (popstate) – bez nowego wpisu w historii. */
   function setView(v, fromHistory = false) {
+    if (v !== 'home') stopHeroAnim();
     state.view = v;
+    document.body.classList.toggle('on-home', v === 'home');
     $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === v));
     $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
-    renderView(); window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+    renderView(); tickCountdown();
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
     if (!fromHistory) NAV.navigate(v);   // UX-01: nowy wpis w historii (nawigacja.js)
   }
   // Numer wersji na dole Więcej – z działającego service workera (jedno źródło: VERSION w sw.js), patrz wersja.js.
@@ -1652,8 +1732,9 @@
     if (state.view === 'rank') { renderRank(); return; }
     if (state.view === 'premium') { renderPremium(); return; }
     if (state.view === 'more') { renderPush(); renderMoreAccess(); renderVersion(); }   // nie zależą od danych losowań
+    if (state.view === 'home') { renderHome(); return; }   // licznik działa także bez danych losowań
     if (!state.data.lotto) return;
-    ({ home: renderHome, gen: renderGen, stats: renderStats, bets: renderBets, more: () => {} })[state.view]();
+    ({ gen: renderGen, stats: renderStats, bets: renderBets, more: () => {} })[state.view]();
   }
   // Więcej: kopia i import oraz usuwanie zakładów tylko z kontem
   function renderMoreAccess() {
@@ -1668,8 +1749,8 @@
   }
   function renderAll() {
     $$('.topbar .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.game === state.game));
-    renderPreviewBar();
-    if (!state.data.lotto) return;
+    renderPreviewBar(); renderNet();
+    if (!state.data.lotto) { if (state.view === 'home') renderHome(); return; }
     const latest = draws('lotto').at(-1), upd = state.data.lotto.updated;
     $('#dataStatus').textContent = latest ? `Wyniki do ${fmtDate(latest.date)}${upd ? ' · pobrano ' + fmtDT(upd) + ' ' + PL : ''}` : 'Brak danych';
     renderBadge(); renderView();
@@ -1684,6 +1765,9 @@
     $('#refreshBtn').addEventListener('click', () => refresh(true));
     document.addEventListener('click', e => {
       const g = e.target.closest('[data-goto]'); if (g) setView(g.dataset.goto);
+      if (g && g.hasAttribute('data-check')) {        // skrót „Sprawdź kupon”: od razu pole na liczby
+        $('#checkInput').focus({ preventScroll: true }); $('#checkCard').scrollIntoView({ block: 'center' });
+      }
       const a = e.target.closest('[data-auth]'); if (a) openAuth(a.dataset.auth);
       // karta „Zakłady z tego urządzenia”
       if (e.target.id === 'guestMove') moveGuestBets();
@@ -1837,8 +1921,9 @@
     $('#installBtn').addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('#installBtn').hidden = true; });
 
     // odśwież po powrocie do aplikacji (np. telefon wybudzony po losowaniu)
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncClock(); refresh(false); syncNow(true); } });
-    window.addEventListener('online', () => syncClock(true));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncClock(net.failed); refresh(false); syncNow(true); } });
+    window.addEventListener('online', () => { net.failed = false; netChanged(); syncClock(true); refresh(false); });
+    window.addEventListener('offline', netChanged);
   }
 
   // ------------------------------------------------------------------ nowa wersja aplikacji (backlog d)
@@ -2032,8 +2117,12 @@
       syncPush('INIT').then(() => { if (state.view === 'more') renderPush(); });
     }).catch(e => console.warn('Cloud init:', e));
   }
+  renderNet(); if (state.view === 'home') renderHome();
+  watchHero();
   tickCountdown(); setInterval(() => {
     tickCountdown();
+    // telefon mówi, że jest sieć, ale serwer nie odpowiadał – sprawdzaj co 15 s, aż wróci
+    if (net.failed && navigator.onLine !== false && !document.hidden && new Date().getSeconds() % 15 === 0) syncClock(true);
     // tuż po 22:00 w dniu losowania odświeżaj dane co 5 minut
     const p = TT.parts(now());   // czas polski
     if (DRAW_DAYS.includes(p.wd) && p.h >= DRAW_HOUR && p.s === 0 && p.mi % 5 === 0) refresh(false);

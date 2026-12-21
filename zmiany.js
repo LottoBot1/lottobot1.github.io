@@ -7,6 +7,9 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.28', date: '2026-12-21', items: [
+      'Nowy ekran Start: licznik do losowania, ostatnie wyniki i skróty w jednym miejscu.',
+    ] },
     { v: '2.9.27', date: '2026-12-18', items: [
       'Zaktualizowana polityka prywatności. Nieużywane od 90 dni sesje logowania są usuwane automatycznie.',
     ] },
