@@ -3,7 +3,8 @@ name: recenzent
 description: Recenzja zmian Typer49 względem main przed commitem wydania (etap A każdego wydania). Tylko odczyt – niczego nie edytuje. Wołaj, gdy gałąź robocza jest gotowa do scalenia albo właściciel prosi o recenzję.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit
-model: inherit
+model: opus
+effort: high
 hooks:
   PreToolUse:
     - matcher: "Bash|PowerShell"
