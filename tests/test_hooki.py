@@ -426,6 +426,31 @@ class SupabaseMcpTest(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertIsNotNone(self.ask("execute_sql", query=q))
 
+    def test_execute_sql_uruchamianie_automatu_pyta(self):
+        for q in ("select public.github_dispatch('update-data.yml', '{\"tryb\":\"auto\"}')", "select github_tick('monitor.yml')",
+                  "select public.gh_dispatch_log_refresh()", 'select public."github_dispatch"(\'monitor.yml\')',
+                  "SELECT PUBLIC.GITHUB_TICK ('update-data.yml')"):
+            with self.subTest(q=q):
+                self.assertIsNotNone(self.ask("execute_sql", query=q))
+
+    def test_execute_sql_odczyt_sekretow_pyta(self):
+        for q in ("select decrypted_secret from vault.decrypted_secrets", "select * from vault.secrets",
+                  "select count(*) from vault . secrets where name = 'x'", "select headers from net.http_request_queue",
+                  'select * from "vault"."decrypted_secrets"', 'select * from net."http_request_queue"',
+                  "select * from decrypted_secrets", "with s as (select * from VAULT.Decrypted_Secrets) select 1 from s"):
+            with self.subTest(q=q):
+                powod = self.ask("execute_sql", query=q)
+                self.assertIsNotNone(powod)
+                self.assertIn("sekrety", str(powod))
+
+    def test_execute_sql_dziennik_uruchomien_bez_pytania(self):
+        for q in ("select * from public.gh_dispatch_log order by id desc limit 20",
+                  "select public.github_tick_decision('update-data.yml', now())",
+                  "select status_code, created from net._http_response order by id desc limit 5",
+                  "select 'vault.decrypted_secrets' as tekst -- net.http_request_queue", 'select 1 as "update"'):
+            with self.subTest(q=q):
+                self.assertIsNone(self.ask("execute_sql", query=q))
+
     def test_execute_sql_select_bez_pytania(self):
         for q in ("select 1", "select * from cron.job_run_details d join cron.job j using (jobid) where d.status <> 'x'",
                   "with t as (select game, max(no) from public.draws group by game) select * from t",

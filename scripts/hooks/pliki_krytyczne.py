@@ -187,27 +187,34 @@ FUNKCJE_SKUTKI = re.compile(
     r"set_config|pg_notify|pg_switch_wal|pg_rotate_logfile|pg_create\w*|pg_drop\w*|pg_promote|pg_file_\w+|"
     r"pg_stat_reset\w*|pg_logical_\w+|pg_replication_\w+|txid_current|"
     r"accept_group_rules|create_group|delete_my_account|draws_night_tick|join_group|process_draws|push_draw_check|"
-    r"push_subscribe|push_test|request_draws|sessions_cleanup|bets_limit|bets_ranked|handle_new_user|reports_limit)"
+    r"push_subscribe|push_test|request_draws|sessions_cleanup|bets_limit|bets_ranked|handle_new_user|reports_limit|"
+    r"gh_dispatch_log_refresh|github_dispatch|github_tick)"
     r"\s*\(", re.I)
+# odczyt, który pokazuje sekrety: schemat vault oraz kolejka wysyłek pg_net (nagłówki z tokenem i hasłem powiadomień)
+SEKRETY = re.compile(r"\bvault\s*\.|\bdecrypted_secrets\b|\bhttp_request_queue\b", re.I)
 
 
-def bez_komentarzy_i_tekstow(sql: str) -> str:
+def bez_komentarzy_i_tekstow(sql: str, cudzyslow: str = " x ") -> str:
+    """cudzyslow = czym zastąpić identyfikator w cudzysłowie (r"\\1" = sama nazwa, bez cudzysłowu)."""
     sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
     sql = re.sub(r"--[^\n]*", " ", sql)
     sql = re.sub(r"\$([A-Za-z_]\w*)?\$.*?\$\1\$", " '' ", sql, flags=re.S)   # $$ … $$, $tag$ … $tag$
     sql = re.sub(r"(?:[eE])?'(?:[^']|'')*'", " '' ", sql)
-    sql = re.sub(r'"(?:[^"]|"")*"', " x ", sql)                                # identyfikatory w cudzysłowie
+    sql = re.sub(r'"((?:[^"]|"")*)"', cudzyslow, sql)                          # identyfikatory w cudzysłowie
     return sql
 
 
 def tylko_odczyt(sql: str) -> bool:
+    nazwy = bez_komentarzy_i_tekstow(sql, r"\1")          # "vault"."decrypted_secrets", public."github_dispatch"(…)
+    if FUNKCJE_SKUTKI.search(nazwy) or SEKRETY.search(nazwy):
+        return False
     czysty = bez_komentarzy_i_tekstow(sql)
     zdania = [z.strip().lstrip("(").strip() for z in czysty.split(";")]
     zdania = [z for z in zdania if z]
     if not zdania:
         return False
     for z in zdania:
-        if not ODCZYT_START.match(z) or ZMIANA.search(z) or FUNKCJE_SKUTKI.search(z) \
+        if not ODCZYT_START.match(z) or ZMIANA.search(z) \
                 or re.search(r"\bfor\s+(?:update|share|no\s+key|key)\b", z, re.I):
             return False
     return True
@@ -221,8 +228,8 @@ def decyzja_mcp(tool: str, ti: dict) -> str | None:
                                    or akcja.startswith(("list_", "get_", "search_"))):
         return f"Zmiana w Supabase ({akcja}) – właściciel zatwierdza każdą zmianę w bazie i funkcjach."
     if akcja == "execute_sql" and not tylko_odczyt(str(ti.get("query") or "")):
-        return ("Zapytanie SQL, które nie jest samym odczytem (SELECT) – właściciel zatwierdza każdą zmianę w bazie "
-                "(także test cofany na końcu).")
+        return ("Zapytanie SQL, które nie jest samym odczytem (SELECT) albo czyta sekrety (Vault, kolejka pg_net) "
+                "– właściciel zatwierdza każdą zmianę w bazie (także test cofany na końcu) i każdy odczyt sekretów.")
     return None
 
 
