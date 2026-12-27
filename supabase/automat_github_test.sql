@@ -3,7 +3,7 @@
 -- Oczekiwany wynik: wszystkie pola "ok_..." = true; pola "info_..." to odczyt (bez danych osobowych).
 -- Do GitHuba nic nie wychodzi: decyzje są sprawdzane dla podanej chwili (p_at), a wysyłkę testuje kopia funkcji
 -- z podmienioną nazwą sekretu (prawdziwy token nie jest odczytywany) i fikcyjnym tokenem. pg_net wysyła dopiero
--- po zatwierdzeniu transakcji, a ta jest cofana. Istniejące tabele: tylko INSERT fikcyjnych losowań i sekretu testu.
+-- po zatwierdzeniu transakcji, a ta jest cofana. Uruchamiać przed losowaniem 29.12.2026 (później przesunąć daty testu). Istniejące tabele: tylko INSERT fikcyjnych losowań i sekretu testu.
 begin;
 -- Szybsze wyniki (27.12.2026): w noce losowań baza sama uruchamia automaty GitHuba, bo harmonogram GitHuba
 -- często pomija przebiegi, a pg_cron działa punktualnie. Idempotentne – można uruchomić ponownie.
@@ -24,7 +24,7 @@ create table if not exists public.gh_dispatch_log (
   workflow    text        not null,
   request_id  bigint,
   sent_at     timestamptz not null default now(),
-  status_code integer                      -- 200/204 = przyjęte; 401/403/404 = token lub uprawnienia; puste = brak odpowiedzi
+  status_code integer                      -- 200/204 = przyjęte; 401/403/404 = token lub uprawnienia, 422 = złe wejścia; puste = brak odpowiedzi
 );
 create index if not exists gh_dispatch_log_sent on public.gh_dispatch_log (workflow, sent_at);
 alter table public.gh_dispatch_log enable row level security;   -- bez polityk: nikt przez API
@@ -304,8 +304,8 @@ begin
                                   ('typer-github-wyniki-a', '14,29,44,59 20-23 * * 2,4,6', 'select public.github_tick(''update-data.yml'')'),
                                   ('typer-github-wyniki-b', '14,29,44,59 0 * * 3,5,0',     'select public.github_tick(''update-data.yml'')'),
                                   ('typer-github-straznik', '37 22,23 * * 2,4,6',          'select public.github_tick(''monitor.yml'')'),
-                                  ('typer-github-log',      '57 3 * * *',                  'select public.gh_dispatch_log_refresh()'))) = 4,
-    'ok_wszystkie',             not exists (select 1 from jsonb_each(res) e where e.key like 'ok_%' and e.value <> 'true'::jsonb));
+                                  ('typer-github-log',      '57 3 * * *',                  'select public.gh_dispatch_log_refresh()'))) = 4);
+  res := res || jsonb_build_object('ok_wszystkie', not exists (select 1 from jsonb_each(res) e where e.key like 'ok_%' and e.value <> 'true'::jsonb));
   raise exception 'WYNIK_TESTU %', res;
 end $test$;
 rollback;

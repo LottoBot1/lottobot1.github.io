@@ -17,7 +17,7 @@ create table if not exists public.gh_dispatch_log (
   workflow    text        not null,
   request_id  bigint,
   sent_at     timestamptz not null default now(),
-  status_code integer                      -- 200/204 = przyjęte; 401/403/404 = token lub uprawnienia; puste = brak odpowiedzi
+  status_code integer                      -- 200/204 = przyjęte; 401/403/404 = token lub uprawnienia, 422 = złe wejścia; puste = brak odpowiedzi
 );
 create index if not exists gh_dispatch_log_sent on public.gh_dispatch_log (workflow, sent_at);
 alter table public.gh_dispatch_log enable row level security;   -- bez polityk: nikt przez API
