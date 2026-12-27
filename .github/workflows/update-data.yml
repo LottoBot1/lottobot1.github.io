@@ -16,13 +16,22 @@ on:
     # wt/czw/sob co 15 min, 20:05–23:50 UTC (= od losowania do ok. 0:50 czasu polskiego zimą, 1:50 latem),
     # żeby wyniki szybko trafiły na stronę, do bazy i w powiadomieniach (Etap 4, krok 3, część B).
     # Przebieg bez nowych wyników niczego nie zapisuje.
+    # GitHub często pomija przebiegi z harmonogramu, dlatego w noce losowań automat uruchamia też baza
+    # (workflow_dispatch z tryb=auto, supabase/automat_github.sql). Harmonogram zostaje jako zapas.
     - cron: "5,20,35,50 20-23 * * 2,4,6"
     - cron: "15 5 * * 3,5,0"    # śr/pt/nd 05:15 UTC
     - cron: "0 12 * * *"        # codziennie 12:00 UTC (zapas)
   push:
     branches: ["**"]
-  workflow_dispatch:             # przycisk "Run workflow" w zakładce Actions
+  workflow_dispatch:             # przycisk "Run workflow" w zakładce Actions; w noce losowań także baza (tryb=auto)
     inputs:
+      tryb:
+        description: "full = pobierz wyniki i opublikuj stronę; auto = jak harmonogram (pobierz tylko, gdy brakuje losowania, publikuj tylko nowe wyniki)"
+        type: choice
+        options:
+          - full
+          - auto
+        default: full
       symuluj_blad_publikacji:
         description: "Test ponawiania: pierwsza próba publikacji celowo się nie uda"
         type: boolean
@@ -94,11 +103,11 @@ jobs:
           python-version: "3.12"
 
       # Rzadziej pytamy źródło (szczegóły w scripts/update_data.py): push kodu – bez pobierania,
-      # codziennie 12:00 UTC i ręczne uruchomienie – pełne pobranie, pozostałe przebiegi z harmonogramu –
-      # tylko gdy w danych brakuje ostatniego losowania z terminarza.
+      # codziennie 12:00 UTC – pełne pobranie, uruchomienie ręczne lub z bazy – według wejścia „tryb” (domyślnie full),
+      # pozostałe przebiegi z harmonogramu – tylko gdy w danych brakuje ostatniego losowania z terminarza.
       - name: Pobierz najnowsze wyniki
         env:
-          UPDATE_MODE: ${{ github.event_name == 'push' && 'push' || ((github.event_name == 'workflow_dispatch' || github.event.schedule == '0 12 * * *') && 'full' || 'auto') }}
+          UPDATE_MODE: ${{ github.event_name == 'push' && 'push' || (github.event_name == 'workflow_dispatch' && (inputs.tryb || 'full')) || (github.event.schedule == '0 12 * * *' && 'full') || 'auto' }}
         run: python scripts/update_data.py
 
       - name: Zapisz zmiany w repozytorium
@@ -132,10 +141,12 @@ jobs:
   # ------------------------------------------------------------------ publikacja
   deploy:
     needs: [test, update-data]
-    # przebiegi z harmonogramu publikują stronę tylko wtedy, gdy przyszły nowe wyniki
+    # przebiegi z harmonogramu i z bazy (workflow_dispatch z tryb=auto) publikują stronę tylko wtedy,
+    # gdy przyszły nowe wyniki; push kodu i ręczne uruchomienie (tryb=full) – zawsze
     if: >-
       always() && github.ref == 'refs/heads/main' && needs.update-data.result == 'success'
-      && (github.event_name != 'schedule' || needs.update-data.outputs.changed == 'true')
+      && ((github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.tryb == 'auto'))
+      || needs.update-data.outputs.changed == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write     # push gałęzi last-good

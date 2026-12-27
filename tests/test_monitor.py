@@ -3,6 +3,7 @@ Uruchomienie: python -m unittest discover -s tests -p "test_*.py"
 """
 import base64
 import json
+import re
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -162,6 +163,101 @@ class Workflow(unittest.TestCase):
 
     def test_brak_przebiegow(self):
         self.assertIsNone(M.workflow_problem([]))
+
+
+class Dispatch(unittest.TestCase):
+    """Uruchamianie automatu wyników z bazy (supabase/automat_github.sql)."""
+    # wtorek 29.12.2026: losowanie 21:00 UTC; Strażnik 0:37 czasu polskiego = 23:37 UTC
+    NOW = at("2026-12-29T23:37:00Z")
+
+    def check(self, runs, saved="2026-12-29T23:20:00Z", have="2026-12-29", now=None, plus=None):
+        plus = plus or (have, saved)
+        return M.dispatch_problem({"lotto": have, "lottoplus": plus[0]}, {"lotto": saved, "lottoplus": plus[1]},
+                                  runs, now or self.NOW)
+
+    def run_at(self, when, event="workflow_dispatch"):
+        return {"event": event, "created_at": when}
+
+    def test_pozne_wyniki_bez_uruchomienia_alarm(self):
+        p = self.check([])
+        self.assertIn("29.12.2026", p)
+        self.assertIn("github_dispatch_token", p)
+        self.assertIn("Uruchamianie automatu z bazy", p)
+
+    def test_brak_wynikow_bez_uruchomienia_alarm(self):
+        self.assertIsNotNone(self.check([], saved="2026-12-26T23:29:38Z", have="2026-12-26"))
+
+    def test_pozny_tylko_lotto_plus_alarm(self):
+        self.assertIsNotNone(self.check([], saved="2026-12-29T21:20:00Z", plus=("2026-12-29", "2026-12-29T22:30:00Z")))
+
+    def test_prog_60_minut(self):
+        self.assertIsNone(self.check([], saved="2026-12-29T22:00:00Z"))
+        self.assertIsNotNone(self.check([], saved="2026-12-29T22:00:01Z"))
+
+    def test_bylo_uruchomienie_bez_alarmu(self):
+        self.assertIsNone(self.check([self.run_at("2026-12-29T21:14:03Z")]))
+
+    def test_uruchomienie_poza_noca_i_harmonogram_sie_nie_licza(self):
+        runs = [self.run_at("2026-12-27T12:00:00Z"), self.run_at("2026-12-30T01:00:01Z"),
+                self.run_at("2026-12-29T21:20:00Z", "schedule")]
+        self.assertIsNotNone(self.check(runs, now=at("2026-12-30T06:30:00Z")))
+
+    def test_losowania_sprzed_wdrozenia_bez_alarmu(self):
+        self.assertIsNone(self.check([], saved="2026-12-26T23:29:38Z", have="2026-12-26", now=at("2026-12-27T12:00:00Z")))
+
+    def test_brak_danych_bez_alarmu(self):
+        self.assertIsNone(self.check(None))
+        self.assertIsNone(M.dispatch_problem({}, {}, [], self.NOW))
+        self.assertIsNone(self.check([], saved=None))
+
+    def test_lato(self):
+        # wtorek 13.07.2027: losowanie 20:00 UTC, uruchomienie 22:14 czasu polskiego = 20:14 UTC
+        now, late = at("2027-07-13T23:30:00Z"), "2027-07-13T21:30:00Z"
+        self.assertIsNotNone(self.check([], saved=late, have="2027-07-13", now=now))
+        self.assertIsNone(self.check([self.run_at("2027-07-13T20:14:00Z")], saved=late, have="2027-07-13", now=now))
+
+
+class UpdateWorkflow(unittest.TestCase):
+    """update-data.yml: wejście „tryb” i warunek publikacji."""
+    WF = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "update-data.yml").read_text(encoding="utf-8")
+
+    @staticmethod
+    def evaluate(expr, event, tryb="", schedule="", changed="false", ref="refs/heads/main", result="success"):
+        """Wyrażenie GitHuba → Python (te same operatory: &&, ||, !, ==, !=)."""
+        names = {"github.event_name": event, "inputs.tryb": tryb, "github.event.schedule": schedule,
+                 "needs.update-data.outputs.changed": changed, "needs.update-data.result": result, "github.ref": ref}
+        for k in sorted(names, key=len, reverse=True):
+            expr = expr.replace(k, repr(names[k]))
+        expr = expr.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
+        expr = re.sub(r"!(?!=)", " not ", expr)
+        return eval(" ".join(expr.split()), {"__builtins__": {}})   # noqa: S307 – tekst z naszego repozytorium
+
+    def mode(self, *a, **kw):
+        return self.evaluate(re.search(r"UPDATE_MODE: \$\{\{(.+?)\}\}", self.WF).group(1), *a, **kw)
+
+    def deploy(self, *a, **kw):
+        return bool(self.evaluate(re.search(r"\n  deploy:.*?\n    if: >-\n(.*?)\n    runs-on:", self.WF, re.S).group(1), *a, **kw))
+
+    def test_tryb_pobierania(self):
+        self.assertEqual(self.mode("push"), "push")
+        self.assertEqual(self.mode("schedule", schedule="0 12 * * *"), "full")
+        self.assertEqual(self.mode("schedule", schedule="5,20,35,50 20-23 * * 2,4,6"), "auto")
+        self.assertEqual(self.mode("workflow_dispatch", tryb="full"), "full")
+        self.assertEqual(self.mode("workflow_dispatch", tryb="auto"), "auto")
+        self.assertEqual(self.mode("workflow_dispatch"), "full")
+
+    def test_publikacja(self):
+        for changed, expected in (("false", False), ("true", True)):
+            self.assertIs(self.deploy("schedule", changed=changed), expected)
+            self.assertIs(self.deploy("workflow_dispatch", tryb="auto", changed=changed), expected)
+            self.assertTrue(self.deploy("push", changed=changed))
+            self.assertTrue(self.deploy("workflow_dispatch", tryb="full", changed=changed))
+        self.assertFalse(self.deploy("push", ref="refs/heads/robocza"))
+        self.assertFalse(self.deploy("push", result="failure"))
+
+    def test_wejscie_tryb_i_harmonogram_zapasowy(self):
+        self.assertRegex(self.WF, r"tryb:\n\s+description: .+\n\s+type: choice\n\s+options:\n\s+- full\n\s+- auto\n\s+default: full")
+        self.assertIn('- cron: "5,20,35,50 20-23 * * 2,4,6"', self.WF)
 
 
 class PublicKeyOnly(unittest.TestCase):

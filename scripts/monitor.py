@@ -4,7 +4,8 @@
 Uruchamiany przez GitHub Actions (.github/workflows/monitor.yml). Sprawdza:
   1. wyniki na stronie – najnowsze losowanie nie starsze niż 3,5 dnia, a 2,5 h po losowaniu
      z terminarza (wt/czw/sob 22:00) jego wyniki już są; numeracja na stronie bez dziur,
-  2. automat wyników na GitHubie – ostatni przebieg zakończony bez błędu,
+  2. automat wyników na GitHubie – ostatni przebieg zakończony bez błędu, a w noc losowania
+     uruchomiła go baza (gdy nie, a wyniki przyszły późno – np. wygasł token GitHuba),
   3. bazę Supabase – ma te same wyniki co strona (najwyżej 8 h po losowaniu), ostatnie
      losowania w bazie bez dziur i z tymi samymi datami i liczbami co na stronie,
      i wysłała powiadomienia po losowaniu (najwyżej 3 h po losowaniu, bez nieudanych wysyłek),
@@ -43,6 +44,9 @@ PUSH_GRACE = timedelta(hours=3)                  # od godziny losowania do wysł
 SAME_NIGHT_GRACE = timedelta(hours=2, minutes=30)   # od losowania z terminarza do wyników na stronie
 DRAW_WEEKDAYS = (1, 3, 5)                        # wtorek, czwartek, sobota (poniedziałek = 0)
 DB_CHECK_ROWS = 20                               # ile ostatnich losowań z bazy porównujemy ze stroną
+DISPATCH_GRACE = timedelta(minutes=60)           # wyniki później niż tyle po losowaniu = „późno”
+DISPATCH_NIGHT = timedelta(hours=4)              # baza uruchamia automat od losowania do 2:00 czasu polskiego
+DISPATCH_SINCE = "2026-12-29"                    # pierwsze losowanie po wdrożeniu supabase/automat_github.sql
 HOLIDAY_NOTE = "Jeśli dziś lub wczoraj było święto, losowanie mogło zostać przesunięte."
 
 
@@ -208,6 +212,35 @@ def workflow_problem(runs: list[dict]) -> str | None:
             f"Szczegóły: {last.get('html_url', 'zakładka Actions')}")
 
 
+def dispatch_problem(latest: dict[str, str | None], updated: dict[str, str | None],
+                     runs: list[dict] | None, now: datetime) -> str | None:
+    """Alarm, gdy w noc losowania baza ani razu nie uruchomiła automatu wyników (workflow_dispatch),
+    a wyniki przyszły później niż 60 min po losowaniu albo wcale (np. wygasły token GitHuba).
+
+    latest / updated = {gra: data ostatniego losowania / czas zapisania pliku z wynikami} ze strony,
+    runs = przebiegi update-data.yml (None = nie udało się ich odczytać – bez alarmu).
+    """
+    exp = expected_draw(now)
+    if runs is None or not exp or exp < DISPATCH_SINCE:
+        return None
+    drawn = draw_instant(exp)
+
+    def late(game: str) -> bool:
+        have, saved = latest.get(game), parse_ts(updated.get(game))
+        if not have or have > exp:                    # strona nie odpowiedziała albo ma już nowsze losowanie
+            return False
+        return have < exp or (saved is not None and saved - drawn > DISPATCH_GRACE)
+
+    if not any(late(g) for g in GAME_NAMES):
+        return None
+    if any(r.get("event") == "workflow_dispatch" and r.get("created_at")
+           and drawn <= parse_ts(r["created_at"]) <= drawn + DISPATCH_NIGHT for r in runs):
+        return None
+    return (f"W noc losowania {fmt_pl(exp)} baza ani razu nie uruchomiła automatu wyników na GitHubie, a wyników nie było "
+            f"60 min po losowaniu. Najczęstszy powód: wygasł token GitHuba (sekret github_dispatch_token w Supabase "
+            f"Vault). Co zrobić: CLAUDE.md, „Uruchamianie automatu z bazy”.")
+
+
 ASSETLINKS = f"{SITE}/.well-known/assetlinks.json"
 ANDROID_PACKAGE = "pl.typer49.app"
 # Odciski SHA-256 (jawne): klucz podpisywania Google Play i klucz przesyłania. Zmiana klucza = zmiana tu i w assetlinks.json.
@@ -318,10 +351,9 @@ def get_json(url: str, headers: dict | None = None, timeout: int = 30):
         return json.loads(r.read().decode("utf-8"))
 
 
-def site_draws(game: str) -> list:
-    """Wszystkie losowania ze strony: [[nr, "RRRR-MM-DD", [6 liczb]], …]."""
-    data = get_json(f"{SITE}/data/{game}.json?t={int(datetime.now().timestamp())}")
-    return data.get("draws") or []
+def site_data(game: str) -> dict:
+    """Plik wyników ze strony: draws = [[nr, "RRRR-MM-DD", [6 liczb]], …], updated = czas zapisania."""
+    return get_json(f"{SITE}/data/{game}.json?t={int(datetime.now().timestamp())}")
 
 
 def supabase_config() -> tuple[str, str]:
@@ -362,11 +394,12 @@ def reports_health(url: str, key: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def workflow_runs() -> list[dict]:
+def workflow_runs(query: str = "per_page=5") -> list[dict] | None:
+    """Ostatnie przebiegi automatu wyników na main; None = brak dostępu (np. uruchomienie z komputera)."""
     repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
     if not repo or not token:
-        return []
-    data = get_json(f"https://api.github.com/repos/{repo}/actions/workflows/update-data.yml/runs?branch=main&per_page=5",
+        return None
+    data = get_json(f"https://api.github.com/repos/{repo}/actions/workflows/update-data.yml/runs?branch=main&{query}",
                     {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
     return data.get("workflow_runs", [])
 
@@ -400,9 +433,12 @@ def main() -> int:
     # 1. wyniki na stronie
     latest: dict[str, str | None] = {}
     draws: dict[str, list] = {}
+    updated: dict[str, str | None] = {}
     for game in GAME_NAMES:
         try:
-            draws[game] = site_draws(game)
+            data = site_data(game)
+            draws[game] = data.get("draws") or []
+            updated[game] = data.get("updated")
             latest[game] = max(d[1] for d in draws[game]) if draws[game] else None
             for p in (results_problem(game, latest[game], now), missing_draw_problem(game, latest[game], now)):
                 if p:
@@ -438,11 +474,19 @@ def main() -> int:
 
     # 2. automat wyników
     try:
-        p = workflow_problem(workflow_runs())
+        p = workflow_problem(workflow_runs() or [])
         if p:
             problems.append(p)
     except Exception as e:                           # noqa: BLE001
         notes.append(f"Nie udało się sprawdzić automatu wyników ({e}).")
+
+    # 2a. czy w noc losowania automat uruchomiła baza (supabase/automat_github.sql)
+    try:
+        p = dispatch_problem(latest, updated, workflow_runs("event=workflow_dispatch&per_page=100"), now)
+        if p:
+            problems.append(p)
+    except Exception as e:                           # noqa: BLE001
+        notes.append(f"Nie udało się sprawdzić, czy baza uruchomiła automat wyników ({e}).")
 
     # 3. baza Supabase – tylko klucz publiczny
     url, key = supabase_config()
