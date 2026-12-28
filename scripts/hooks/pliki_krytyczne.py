@@ -186,6 +186,7 @@ FUNKCJE_SKUTKI = re.compile(
     r"\b(?:dblink\w*|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|setval|nextval|lo_\w+|pg_advisory\w*|"
     r"set_config|pg_notify|pg_switch_wal|pg_rotate_logfile|pg_create\w*|pg_drop\w*|pg_promote|pg_file_\w+|"
     r"pg_stat_reset\w*|pg_logical_\w+|pg_replication_\w+|txid_current|"
+    r"(?:query|table|schema|database|cursor)_to_xml\w*|"      # wykonują zapytanie lub czytają tabelę podaną w tekście
     r"accept_group_rules|create_group|delete_my_account|draws_night_tick|join_group|process_draws|push_draw_check|"
     r"push_subscribe|push_test|request_draws|sessions_cleanup|bets_limit|bets_ranked|handle_new_user|reports_limit|"
     r"gh_dispatch_log_refresh|github_dispatch|github_tick)"
@@ -194,21 +195,119 @@ FUNKCJE_SKUTKI = re.compile(
 SEKRETY = re.compile(r"\bvault\s*\.|\bdecrypted_secrets\b|\bhttp_request_queue\b", re.I)
 
 
+class NiejasnySql(ValueError):
+    """Zapytania nie da się jednoznacznie podzielić na teksty, komentarze i kod – hook pyta właściciela."""
+
+
+# Zasady jak w lekserze PostgreSQL: znaki spoza ASCII są literami nazw, komentarz -- kończy \n albo \r.
+_NAZWA = re.compile(r"[A-Za-z_\x80-\U0010ffff][A-Za-z0-9_$\x80-\U0010ffff]*")
+_LICZBA = re.compile(r"0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|"
+                     r"[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?")
+_DOLAR = re.compile(r"\$(?:[A-Za-z_\x80-\U0010ffff][A-Za-z0-9_\x80-\U0010ffff]*)?\$")
+_KOMENTARZ_LINII = re.compile(r"--[^\n\r]*")
+_KOMENTARZ_ZNAK = re.compile(r"/\*|\*/")
+# 'a'<nowa linia>'b' to jeden tekst; po E'…' dalsza część nadal ma \' (komentarze -- pomiędzy są dozwolone)
+_CIAG_DALSZY = re.compile(r"(?:[ \t\f\v]|--[^\n\r]*(?=[\n\r]))*[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'")
+_KONIEC_TEKSTU = {False: re.compile(r"'"), True: re.compile(r"['\\]")}
+
+
+def _koniec_tekstu(sql: str, i: int, ukosnik: bool) -> int:
+    """i = pozycja za otwierającym apostrofem; zwraca pozycję za całym tekstem ('' w środku, \\x przy E'…')."""
+    while True:
+        m = _KONIEC_TEKSTU[ukosnik].search(sql, i)
+        if not m:
+            raise NiejasnySql("niezamknięty tekst")
+        i = m.end()
+        if m.group() == "\\":
+            i += 1                                       # \' \\ \n … – następny znak należy do tekstu
+        elif sql.startswith("'", i):
+            i += 1                                       # ''
+        else:
+            dalej = _CIAG_DALSZY.match(sql, i) if ukosnik else None
+            if not dalej:
+                return i
+            i = dalej.end()
+
+
+def _koniec_cudzyslowu(sql: str, i: int) -> int:
+    while True:
+        i = sql.find('"', i) + 1
+        if not i:
+            raise NiejasnySql("niezamknięty cudzysłów")
+        if not sql.startswith('"', i):
+            return i
+        i += 1                                           # ""
+
+
+def _koniec_komentarza(sql: str, i: int) -> int:
+    glebokosc = 1
+    while glebokosc:
+        m = _KOMENTARZ_ZNAK.search(sql, i)
+        if not m:
+            raise NiejasnySql("niezamknięty komentarz")
+        glebokosc += 1 if m.group() == "/*" else -1
+        i = m.end()
+    return i
+
+
 def bez_komentarzy_i_tekstow(sql: str, cudzyslow: str = " x ") -> str:
-    """cudzyslow = czym zastąpić identyfikator w cudzysłowie (r"\\1" = sama nazwa, bez cudzysłowu)."""
-    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
-    sql = re.sub(r"--[^\n]*", " ", sql)
-    sql = re.sub(r"\$([A-Za-z_]\w*)?\$.*?\$\1\$", " '' ", sql, flags=re.S)   # $$ … $$, $tag$ … $tag$
-    sql = re.sub(r"(?:[eE])?'(?:[^']|'')*'", " '' ", sql)
-    sql = re.sub(r'"((?:[^"]|"")*)"', cudzyslow, sql)                          # identyfikatory w cudzysłowie
-    return sql
+    """Jeden przebieg od lewej: tekst, cudzysłów, $$ … $$ i komentarz w kolejności występowania, więc '--' albo '/*'
+    w tekście niczego nie ukrywa. Element niezamknięty lub niejasny = NiejasnySql.
+
+    cudzyslow = czym zastąpić identyfikator w cudzysłowie (r"\\1" = sama nazwa, bez cudzysłowu)."""
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c == "'":
+            i = _koniec_tekstu(sql, i + 1, False)
+            out.append(" '' ")
+        elif c == '"':
+            j = _koniec_cudzyslowu(sql, i + 1)
+            # spacje: from"vault".x to dwa słowa, nie „fromvault”
+            out.append(" " + cudzyslow.replace(r"\1", sql[i + 1:j - 1]) + " ")
+            i = j
+        elif c == "$":
+            m = _DOLAR.match(sql, i)
+            j = sql.find(m.group(), m.end()) if m else -1
+            if j < 0:
+                raise NiejasnySql("niejasny znak $ albo niezamknięty tekst $$")
+            i = j + len(m.group())
+            out.append(" '' ")
+        elif sql.startswith("--", i):
+            i = _KOMENTARZ_LINII.match(sql, i).end()
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            i = _koniec_komentarza(sql, i + 2)
+            out.append(" ")
+        elif m := _NAZWA.match(sql, i):
+            i = m.end()
+            if m.group() in ("e", "E") and sql.startswith("'", i):
+                i = _koniec_tekstu(sql, i + 1, True)
+                out.append(" '' ")
+            elif m.group() in ("u", "U") and sql.startswith('&"', i):
+                raise NiejasnySql('nazwa zapisana kodami Unicode (U&"…")')
+            else:
+                out.append(m.group())
+        elif m := _LICZBA.match(sql, i):
+            i = m.end()
+            if _NAZWA.match(sql, i) or sql.startswith("$", i):
+                raise NiejasnySql("litery przyklejone do liczby")
+            out.append(m.group())
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def tylko_odczyt(sql: str) -> bool:
-    nazwy = bez_komentarzy_i_tekstow(sql, r"\1")          # "vault"."decrypted_secrets", public."github_dispatch"(…)
+    try:
+        nazwy = bez_komentarzy_i_tekstow(sql, r"\1")      # "vault"."decrypted_secrets", public."github_dispatch"(…)
+        czysty = bez_komentarzy_i_tekstow(sql)
+    except NiejasnySql:
+        return False
     if FUNKCJE_SKUTKI.search(nazwy) or SEKRETY.search(nazwy):
         return False
-    czysty = bez_komentarzy_i_tekstow(sql)
     zdania = [z.strip().lstrip("(").strip() for z in czysty.split(";")]
     zdania = [z for z in zdania if z]
     if not zdania:
@@ -228,8 +327,8 @@ def decyzja_mcp(tool: str, ti: dict) -> str | None:
                                    or akcja.startswith(("list_", "get_", "search_"))):
         return f"Zmiana w Supabase ({akcja}) – właściciel zatwierdza każdą zmianę w bazie i funkcjach."
     if akcja == "execute_sql" and not tylko_odczyt(str(ti.get("query") or "")):
-        return ("Zapytanie SQL, które nie jest samym odczytem (SELECT) albo czyta sekrety (Vault, kolejka pg_net) "
-                "– właściciel zatwierdza każdą zmianę w bazie (także test cofany na końcu) i każdy odczyt sekretów.")
+        return ("Zapytanie SQL, które nie jest samym odczytem (SELECT), czyta sekrety (Vault, kolejka pg_net) albo jest niejasne "
+                "(np. niezamknięty tekst) – właściciel zatwierdza każdą zmianę w bazie (także test cofany na końcu) i każdy odczyt sekretów.")
     return None
 
 

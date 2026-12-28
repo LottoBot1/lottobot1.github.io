@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -462,6 +463,121 @@ class SupabaseMcpTest(unittest.TestCase):
 
     def test_inny_serwer_mcp_bez_pytania(self):
         self.assertIsNone(P.decyzja({"tool_name": "mcp__claude_ai_Gmail__send_message", "tool_input": {}}, str(ROOT)))
+
+
+class SqlKolejnoscTest(unittest.TestCase):
+    """28.12.2026: znacznik komentarza w tekście, cudzysłowie lub $$ … $$ nie może ukryć reszty zapytania.
+
+    Sprawdzana jest tylko decyzja hooka – żadne zapytanie nie trafia do bazy."""
+
+    SEKRET = "decrypted_secret from vault.decrypted_secrets"
+    # znacznik na liście SELECT → końcówka, która zamyka sztuczkę
+    SZTUCZKI = {
+        "'--'": "", '1 as "--"': "", "$$--$$": "", "$t$--$t$": "",
+        "'/*'": " where '*/' <> ''", '1 as "/*"': " where '*/' <> ''", "$$/*$$": " where $$*/$$ <> ''",
+        "$t$/*$t$": " where $t$*/$t$ <> ''", "E'\\''": " where 'a' <> ''", "e'\\\\\\''": " where 'a' <> ''",
+    }
+
+    def ask(self, q):
+        return P.decyzja({"tool_name": "mcp__claude_ai_Supabase__execute_sql", "tool_input": {"query": q}}, str(ROOT))
+
+    def pyta(self, *zapytania):
+        for q in zapytania:
+            with self.subTest(q=q):
+                out = self.ask(q)
+                self.assertIsNotNone(out)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def nie_pyta(self, *zapytania):
+        for q in zapytania:
+            with self.subTest(q=q):
+                self.assertIsNone(self.ask(q))
+
+    def test_a_myslniki_w_tekscie(self):
+        self.pyta(f"select '--', {self.SEKRET}")
+
+    def test_b_gwiazdka_w_tekscie(self):
+        self.pyta(f"select '/*', {self.SEKRET} where name <> '*/'")
+
+    def test_c_apostrof_po_ukosniku(self):
+        self.pyta(f"select E'\\'', {self.SEKRET} where name <> ''")
+
+    def test_d_sztuczki_odczyt_sekretu(self):
+        self.pyta(*(f"select {z}, {self.SEKRET}{k}" for z, k in self.SZTUCZKI.items()))
+
+    def test_d_sztuczki_github_dispatch(self):
+        self.pyta(*(f"select {z}, public.github_dispatch('monitor.yml'){k}" for z, k in self.SZTUCZKI.items()))
+
+    def test_d_sztuczki_kolejka_pg_net(self):
+        self.pyta(*(f"select {z}, headers from net.http_request_queue{k}" for z, k in self.SZTUCZKI.items()))
+
+    def test_d_sztuczki_delete(self):
+        self.pyta(*(f"select {z}; delete from public.reports{k}" for z, k in self.SZTUCZKI.items()))
+
+    def test_e_zagniezdzony_komentarz(self):
+        self.pyta("/* /* */ */ delete from public.reports", "/* /* */ select 1 -- */ delete from public.reports",
+                  "/* /* */ select 1 /* */ */ delete from public.reports /* */",
+                  f"/* a /* b */ select '*/ select {self.SEKRET} --'")
+
+    def test_f_niezamkniete(self):
+        self.pyta("select 'abc", "select 'it''s", "select E'abc\\'", 'select 1 as "abc', "select $$abc", "select $t$abc$T$",
+                  "select $t$abc$$", "select 1 /* abc", "/* /* */ select 1", "select 1 /*/", "select 'a' $", "select $1")
+
+    def test_g_funkcje_xml(self):
+        nazwy = [f"{co}_to_{typ}" for co in ("query", "table", "schema", "database", "cursor")
+                 for typ in ("xml", "xmlschema", "xml_and_xmlschema")]
+        self.pyta(*(f"select {n}('x', true, false, '')" for n in nazwy),
+                  "select query_to_xml('select * from vault.decrypted_secrets', true, false, '')",
+                  "select pg_catalog.\"query_to_xml\"('select 1', true, false, '')",
+                  "SELECT TABLE_TO_XML ('vault.decrypted_secrets', true, false, '')")
+
+    def test_h_inne_zapisy_postgresa(self):
+        self.pyta(
+            # powrót karetki też kończy komentarz --
+            "select 1 --\r; delete from public.reports",
+            # tekst E'…' kontynuowany w nowej linii nadal ma \' (także z komentarzem pomiędzy)
+            f"select E'a'\n'\\'', {self.SEKRET} where 'a' <> ''",
+            f"select E'a' -- k\n -- k2\n '\\'', {self.SEKRET} where 'a' <> ''",
+            # nazwa kończąca się na e / $ przed tekstem to nie E'…' ani $$ … $$
+            f"select date'\\', {self.SEKRET} where name <> '\\'",
+            f"select 1 as a$$, {self.SEKRET} where $$a$$ <> ''",
+            f"select 1 as ąE'\\', {self.SEKRET} where name <> '\\'",
+            # cudzysłów bez spacji po słowie kluczowym
+            'select * from"vault"."secrets"', "select\"github_dispatch\"('monitor.yml')",
+            # nazwy zapisane kodami Unicode – nie da się ich porównać z listą
+            'select * from U&"\\0076ault".U&"\\0073ecrets"', 'select u&"!0067ithub_tick" uescape \'!\' (1)',
+            # litery przyklejone do liczby
+            "select 1into t2 from t", "select 1E'\\'', 2")
+
+    def test_zwykly_odczyt_bez_pytania(self):
+        self.nie_pyta(
+            "select id, nick from public.profiles where id = 'x' order by 1 limit 20",
+            "select 'delete from x; vault.secrets' as t", "select 1 -- delete from vault.secrets",
+            "select /* delete vault.secrets */ 1", "/* a /* delete */ vault.secrets */ select 1",
+            "select 'it''s', 'x -- y', 'a /* b' from public.draws", "select E'\\n', e'it\\'s', E'a\\\\'",
+            "select E'a'\n'b\\'c', 1", "select 'zażółć gęślą jaźń' as \"źródło\", ąę from t",
+            "select nick from public.profiles -- na końcu", "select nick from public.profiles --",
+            "select $$delete$$, $t$ $$ vault.secrets $t$", "select 1 as \"a\"\"b -- c\", '\\' as u",
+            "select 1.5e-3, .5, 10., 1_000, 0x1F, a[1:2], '{}'::jsonb -> 'x', x::int, a1.b2 from t",
+            "select 7 - -1, 4 / 2 * 3, b'01', x'1F', n'a', U&'\\0061' from t",
+            "select ''", "select '';", "select 1;\n-- koniec\n",
+            "select query, to_xml from public.query_to_xml_opis", "select 'query_to_xml(1)'")
+
+    def test_parametr_cudzyslow(self):
+        q = "select \"a\"\"b\", 'x', $$y$$ -- z\nfrom /* k */ \"Vault\".\"t\""
+        f = P.bez_komentarzy_i_tekstow
+        self.assertEqual(f(q).split(), "select x , '' , '' from x . x".split())
+        self.assertEqual(f(q, r"\1").split(), "select a\"\"b , '' , '' from Vault . t".split())
+        with self.assertRaises(P.NiejasnySql):
+            f("select 'abc")
+
+    def test_dlugi_tekst_szybko(self):
+        start = time.perf_counter()
+        self.assertIsNone(self.ask("select '" + "a''" * 100_000 + "', E'" + "\\'" * 100_000 + "' /* " + "/* */" * 50_000 + " */"))
+        self.assertTrue(self.ask("select '" + "a''" * 100_000) and self.ask("select 1 " + "/*" * 100_000))
+        for ogon in ("-- " * 2000, "\n" * 2000 + "-- " * 2000, "--" * 2000 + "\n;"):     # bez wykładniczego cofania regexu
+            self.assertIsNone(self.ask("select E'a' " + ogon))
+        self.assertLess(time.perf_counter() - start, 5)
 
 
 class WspolnaListaTest(unittest.TestCase):
