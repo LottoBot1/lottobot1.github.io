@@ -12,7 +12,7 @@ begin;
 --  2. profiles.join_fails i join_fails_until: licznik nieudanych prób przy koncie. Bez adresu IP, bez wpisanych kodów
 --     i bez osobnej tabeli. Licznik wygasa godzinę po pierwszej nieudanej próbie, a po 10. próbie – godzinę po niej.
 --     Wygasły licznik zeruje cron „typer-join-fails-cleanup” (co godzinę, minuta 23), więc wartości zostają w bazie
---     najwyżej ok. 2 godziny. Usunięcie konta usuwa je razem z profilem.
+--     najwyżej ok. 2 godziny od ostatniej nieudanej próby (ok. 3 od pierwszej). Usunięcie konta usuwa je razem z profilem.
 --  3. join_group(): zły kod i blokada NIE rzucają wyjątku – wyjątek cofnąłby też zapis licznika. Funkcja zwraca
 --     {"code":"P0001","message":…} i ustawia status 400 (PostgREST: response.status), czyli dokładnie taką odpowiedź,
 --     jaką aplikacja dostawała dotąd przy „raise exception” – v2.9.30 i starsze pokazują komunikat bez zmian.
