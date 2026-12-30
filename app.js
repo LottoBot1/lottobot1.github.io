@@ -58,6 +58,7 @@
   // ------------------------------------------------------------------ zegar urządzenia
   // Godzina zakładu, odliczanie i rozliczanie liczą się od prawdziwego czasu (serwera), nie od zegara telefonu.
   // Pomiar: HEAD do własnej strony – zawsze sieć (cache: 'no-store', a service worker nie obsługuje HEAD).
+  // Liczy się sam nagłówek Date (nagłówka Age nie dodajemy – time.js measureOffset).
   // Bez internetu używamy zapamiętanej różnicy najwyżej 24 h (time.js activeOffset), potem zegara telefonu.
   const clock = { saved: store.get('typer.clock', null), busy: false, last: 0 };
   const clockOffset = () => TT.activeOffset(clock.saved, Date.now());
@@ -74,9 +75,9 @@
       const res = await fetch(`manifest.webmanifest?clock=${sent}`, { method: 'HEAD', cache: 'no-store', ...(abort ? { signal: abort.signal } : {}) });
       const received = Date.now();
       if (net.failed) { net.failed = false; netChanged(); refresh(false); }   // połączenie wróciło
-      const offset = TT.measureOffset({ date: res.headers.get('Date'), age: res.headers.get('Age'), sent, received });
+      const offset = TT.measureOffset({ date: res.headers.get('Date'), sent, received });
       if (offset !== null) {
-        clock.saved = { offset, at: received }; clock.last = received;
+        clock.saved = TT.clockRecord(offset, received); clock.last = received;
         store.set('typer.clock', clock.saved);   // może się nie udać (np. tryb prywatny) – w pamięci i tak jest
       }
     } catch {   // brak internetu – zostaje zapamiętana różnica (max 24 h) albo zegar telefonu
@@ -442,6 +443,7 @@
     const next = nextDrawTime(at), after = st === 'after', el = $('#hero');
     hero.shown = heroKey(st, next); hero.latest = latest;
     el.classList.toggle('stale', st === 'offline');
+    el.classList.toggle('split', !after);               // laptop: dwie kolumny – licznik i ostatnie wyniki (app.css)
     $('#heroLabel').textContent = after ? 'Wyniki losowania' : 'Następne losowanie';
     $('#heroNew').hidden = !after;
     $('#heroCount').hidden = after;
@@ -811,11 +813,19 @@
       ${n > SHOW ? `<p class="hint" style="text-align:center">Pokazano ${SHOW} z ${n}. Wszystkie są w kopii.</p>` : ''}`;
   }
 
+  /** „Konto: adres” pod „Moje zakłady” – tylko z aktywną sesją; adres jest tylko na ekranie, nigdzie go nie zapisujemy. */
+  function renderBetsAccount() {
+    const el = $('#betsAccount'), email = previewGuest() ? '' : Cloud.user?.email || '';
+    el.textContent = email ? `Konto: ${email}` : '';
+    el.hidden = !email;
+  }
+
   function renderBets() {
     const guest = !hasAccount();
     $('#betsGate').innerHTML = guest ? accountGate('bets') + guestBetsCard() : guestBetsCard();
     $('#betsBody').hidden = guest;
     if (guest) return;
+    renderBetsAccount();
     $$('#betFilter .chip').forEach(c => c.classList.toggle('active', c.dataset.f === state.betFilter));
     const list = state.bets.map(b => ({ b, e: evalBet(b) })).filter(({ b, e }) => {
       switch (state.betFilter) {
@@ -1221,7 +1231,7 @@
   }
 
   async function onAuth(user, event) {
-    renderAccountButton();
+    renderAccountButton(); renderBetsAccount();
     if (user) {
       const pProfile = Cloud.getProfile().then(p => {
         acct.profile = p;
@@ -2113,7 +2123,7 @@
         const b = $('#accountBtn'); if (b) b.classList.toggle('warn', !!(s.user && s.pending));
       },
     }).then(() => {
-      renderAccountButton(); checkJoinLink();
+      renderAccountButton(); renderBetsAccount(); checkJoinLink();
       syncPush('INIT').then(() => { if (state.view === 'more') renderPush(); });
     }).catch(e => console.warn('Cloud init:', e));
   }

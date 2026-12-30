@@ -7,6 +7,11 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.29', date: '2026-12-30', items: [
+      'Dokładniejszy zegar i odliczanie do losowania.',
+      'Wygodniejszy ekran Start na komputerze.',
+      'W zakładce Zakłady widać, na jakim koncie jesteś.',
+    ] },
     { v: '2.9.28', date: '2026-12-21', items: [
       'Nowy ekran Start: licznik do losowania, ostatnie wyniki i skróty w jednym miejscu.',
     ] },

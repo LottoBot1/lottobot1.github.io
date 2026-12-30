@@ -173,6 +173,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px; }
 }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { margin: 0; }
+.bets-account { margin: -4px 0 10px; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
 .grid2, .grid3 { display: grid; gap: 14px; grid-template-columns: 1fr; }
 .grid2 > .card, .grid3 > .card { margin-bottom: 0; }
 .grid2, .grid3 { margin-bottom: 14px; }
@@ -298,6 +299,47 @@ body.on-home .home-bg { display: block; }
   #view-home .balls.xs .ball { width: 26px; height: 26px; }
 }
 @media (max-width: 339px) { .cd b { font-size: 22px; } }
+/* Start na laptopie (≥ 900 px): karta główna w dwóch kolumnach – wariant A, „tak” właściciela 29.12.2026.
+   Telefon (< 900 px) bez zmian. Klasę .split (przed losowaniem i offline) ustawia renderHero w app.js
+   – zamiast :has(), którego starsze przeglądarki nie znają. */
+@media (min-width: 900px) {
+  #view-home .hero { padding: 26px 32px; }
+  #view-home .hero-label { font-size: .85rem; }
+  #view-home .hero-row .g { font-size: 1.05rem; }
+  #view-home .hero-row .d { font-size: .88rem; }
+  #view-home .hero-date { font-size: .95rem; }
+  #view-home .hero .balls { gap: 8px; }
+  #view-home .hero .ball { width: 46px; height: 46px; font-size: 1.1rem; }
+
+  /* przed losowaniem i bez internetu: zegar po lewej, ostatnie wyniki po prawej */
+  #view-home .hero.split { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; column-gap: 32px; }
+  #view-home .hero.split > .hero-label { grid-area: 1 / 1; }
+  #view-home .hero.split > #heroCount { grid-area: 2 / 1; }
+  #view-home .hero > .hero-res.line { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; justify-content: center; margin: 0; padding: 0 0 0 32px; border-top: 0; border-left: 1px solid rgba(255,255,255,.25); }
+  #view-home .hero-res.line .hero-row { margin-bottom: 16px; }
+  #view-home .countdown { gap: 10px; margin: 14px 0 12px; }
+  #view-home .cd { width: 78px; padding: 12px 0; }
+  #view-home .cd b { font-size: 34px; }
+  #view-home .cd small { font-size: .85rem; }
+
+  /* po losowaniu: Lotto po lewej, Lotto Plus po prawej; pod spodem zakłady i następne losowanie */
+  #view-home .hero-res:not(.line) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; align-items: center; margin-top: 6px; }
+  #view-home .hero-res:not(.line) > :nth-child(1) { grid-area: 1 / 1; }
+  #view-home .hero-res:not(.line) > :nth-child(2) { grid-area: 2 / 1; }
+  #view-home .hero-res:not(.line) > :nth-child(3) { grid-area: 1 / 2; }
+  #view-home .hero-res:not(.line) > :nth-child(4) { grid-area: 2 / 2; }
+  #view-home .hero-res:not(.line) > .hero-chip { grid-area: 3 / 1; justify-self: start; margin-top: 20px; font-size: .88rem; }
+  #view-home .hero-res:not(.line) > .hero-date { grid-row: 3; margin-top: 20px; }
+}
+@media (min-width: 1100px) {
+  #view-home .hero.split { column-gap: 64px; }
+  #view-home .hero > .hero-res.line { padding-left: 40px; }
+  #view-home .countdown { gap: 12px; }
+  #view-home .cd { width: 92px; padding: 13px 0; }
+  #view-home .cd b { font-size: 40px; }
+  #view-home .hero .balls { gap: 10px; }
+  #view-home .hero .ball { width: 56px; height: 56px; font-size: 1.3rem; }
+}
 /* karty głównej nie widać (przewinięta, aplikacja w tle) – animacje ciągłe stoją */
 body.home-paused .home-bg i, body.home-paused .cd.sec b { animation-play-state: paused; }
 

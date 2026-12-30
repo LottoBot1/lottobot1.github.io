@@ -112,3 +112,52 @@ test('każde losowanie z terminarza w latach 2024–2030 wypada o 22:00 czasu po
   }
   assert.ok(n > 1000);
 });
+
+// ---------------------------------------------------------------- zegar aplikacji (v2.9.29)
+// GitHub Pages/CDN podaje bieżące Date także przy trafieniu w pamięć (Age > 0), więc Age nie jest dodawane.
+const MIN = 60000;
+const near = (actual, expected, tol = 1500) =>
+  assert.ok(Math.abs(actual - expected) <= tol, `oczekiwano ok. ${expected} ms, jest ${actual} ms`);
+/** Odpowiedź serwera w chwili `real`; zegar urządzenia przesunięty o `skew`, zapytanie trwa 200 ms. */
+const measure = (real, { skew = 0, age } = {}) => T.measureOffset({
+  date: new Date(real).toUTCString(), age, sent: real + skew - 100, received: real + skew + 100 });
+
+test('zegar: Date bieżące i Age 0 / 25 / 600 s dają tę samą różnicę ok. 0', () => {
+  const real = +at('2026-12-29T20:55:00Z'), base = measure(real);
+  near(base, 0);
+  for (const age of ['0', '25', '600']) assert.equal(measure(real, { age }), base, `Age ${age}`);
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /headers\.get\(\s*['"`]age['"`]/i, 'app.js nie czyta nagłówka Age');
+  assert.match(app, /clock\.saved = TT\.clockRecord\(offset, received\)/, 'app.js zapisuje pomiar ze znacznikiem v');
+});
+
+test('zegar: urządzenie przestawione o +7 / -7 min jest nadal poprawiane, także przy Age > 0', () => {
+  const real = +at('2026-12-29T20:55:00Z');
+  for (const skew of [7 * MIN, -7 * MIN]) {
+    for (const age of [undefined, '600']) {
+      const off = measure(real, { skew, age }), device = real + skew;
+      near(off, -skew);
+      near(device + T.activeOffset(T.clockRecord(off, device), device), real);
+    }
+  }
+});
+
+test('zegar: zapis typer.clock z wersji do v2.9.28 (bez znacznika) jest pomijany do nowego pomiaru', () => {
+  const device = +at('2026-12-30T10:00:00Z');
+  assert.equal(T.activeOffset({ offset: 10 * MIN, at: device - MIN }, device), 0);
+  assert.equal(T.activeOffset({ v: 1, offset: 10 * MIN, at: device - MIN }, device), 0);
+  // nowy zapis działa, także po przejściu przez JSON (localStorage)
+  assert.equal(T.activeOffset(JSON.parse(JSON.stringify(T.clockRecord(10 * MIN, device - MIN))), device), 10 * MIN);
+});
+
+test('zegar: zakład zapisany o 21:55 trafia na losowanie tego samego dnia', () => {
+  // wtorek 29.12.2026, 21:55 czasu polskiego; odpowiedź z pamięci CDN (Age 600 s – dawniej wychodziła 22:05)
+  const real = +at('2026-12-29T20:55:00Z');
+  for (const skew of [0, 7 * MIN, -7 * MIN]) {
+    const device = real + skew;
+    const created = new Date(device + T.activeOffset(T.clockRecord(measure(real, { skew, age: '600' }), device), device));
+    assert.equal(T.nextScheduledDraw(created).date, '2026-12-29');
+    const r = T.targetDraw(created, draws('2026-12-26', '2026-12-29'), at('2026-12-30T08:00:00Z'));
+    assert.equal(r.status, 'done'); assert.equal(r.date, '2026-12-29');
+  }
+});

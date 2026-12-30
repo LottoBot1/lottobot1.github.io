@@ -68,7 +68,7 @@
     <section class="view active" id="view-home">
       <!-- Start v2 (K26, v2.9.28): karta główna ma 3 stany – start.js, renderHero() w app.js -->
       <div class="offline-bar" id="offlineBar" role="status" hidden></div>
-      <div class="card hero" id="hero">
+      <div class="card hero split" id="hero">
         <h2 class="hero-label"><span id="heroLabel">Następne losowanie</span><span class="new-tag" id="heroNew" hidden>NOWE</span></h2>
         <div id="heroCount">
           <div class="countdown" id="countdown" role="timer">
@@ -202,6 +202,7 @@
       <div class="card bilans" id="bilans"></div>
       <div class="card">
         <div class="card-head"><h2>Moje zakłady</h2><span class="muted" id="betsSummary"></span></div>
+        <p class="bets-account" id="betsAccount" hidden></p>
         <div class="chips" id="betFilter">
           <button class="chip active" data-f="all">Wszystkie</button>
           <button class="chip" data-f="pending">Oczekujące</button>

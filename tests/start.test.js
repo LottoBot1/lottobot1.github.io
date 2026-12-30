@@ -95,3 +95,19 @@ test('app.js: nie zapisuje w localStorage, że animacja już była (privacy.html
   const home = app.slice(app.indexOf('const TST ='), app.indexOf('render: GENERATOR'));
   assert.doesNotMatch(home, /store\.set|localStorage\.|sessionStorage/);
 });
+
+test('laptop (v2.9.29): klasa .split w index.html, app.js i app.css; układ tylko od 900 px', () => {
+  const css = read('app.css');
+  assert.match(read('index.html'), /class="card hero split" id="hero"/);
+  assert.match(read('app.js'), /classList\.toggle\('split', !after\)/);
+  const from = css.indexOf('/* Start na laptopie');
+  assert.ok(from > css.indexOf('@media (max-width: 339px)'), 'blok po regułach dla małych telefonów');
+  assert.ok(css.indexOf('.hero.split') > css.indexOf('@media (min-width: 900px)', from));
+});
+
+test('napis „Konto: adres” w Zakładach: ukryty na starcie, textContent, bez zapisu', () => {
+  assert.match(read('index.html'), /id="betsAccount" hidden/);
+  const app = read('app.js'), fn = app.slice(app.indexOf('function renderBetsAccount'), app.indexOf('function renderBets()'));
+  assert.match(fn, /textContent = email/);
+  assert.doesNotMatch(fn, /innerHTML|store\.set|localStorage|sessionStorage/);
+});

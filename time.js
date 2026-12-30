@@ -139,33 +139,38 @@
   const CLOCK_MAX_AGE = DAY;            // zapamiętanej różnicy używamy najwyżej 24 h
   const CLOCK_MAX_RTT = 30000;          // zapytanie dłuższe niż 30 s – pomiar niewiarygodny
   const CLOCK_WARN = 15 * 60000;        // ostrzeżenie (i ryzyko utraty rankingu) od 15 min
+  // Znacznik sposobu pomiaru w zapisie typer.clock. Do v2.9.28 (zapis bez znacznika) do Date dodawany był
+  // nagłówek Age, więc różnica bywała zawyżona nawet o 10 min – takich zapisów nie używamy (activeOffset).
+  const CLOCK_V = 2;
 
   /**
    * Różnica zegara z jednej odpowiedzi serwera albo null, gdy pomiar jest niewiarygodny.
+   * Nagłówka Age NIE dodajemy: CDN GitHub Pages podaje bieżące Date także wtedy, gdy treść leży
+   * w jego pamięci (pomiar 30.12.2026: Age 29–117 s, Date = prawdziwy czas co do sekundy).
    * @param date      nagłówek Date (sekundy, zaokrąglone w dół)
-   * @param age       nagłówek Age (ile sekund odpowiedź leżała w pamięci CDN), może brakować
    * @param sent      zegar urządzenia (ms) przed wysłaniem zapytania
    * @param received  zegar urządzenia (ms) po otrzymaniu odpowiedzi
    */
-  function measureOffset({ date, age, sent, received } = {}) {
+  function measureOffset({ date, sent, received } = {}) {
     const d = Date.parse(date || '');
     if (!Number.isFinite(d) || !Number.isFinite(sent) || !Number.isFinite(received)) return null;
     const rtt = received - sent;
     if (rtt < 0 || rtt > CLOCK_MAX_RTT) return null;
-    const a = age == null || String(age).trim() === '' ? 0 : Number(age);
-    if (!Number.isFinite(a) || a < 0) return null;
-    // serwer wygenerował odpowiedź (Date + pół sekundy zaokrąglenia), CDN trzymał ją Age sekund,
-    // potem leciała do nas mniej więcej połowę czasu zapytania
-    const serverAtReceive = d + 500 + a * 1000 + rtt / 2;
+    // Date + pół sekundy zaokrąglenia; odpowiedź leciała do nas mniej więcej połowę czasu zapytania
+    const serverAtReceive = d + 500 + rtt / 2;
     return Math.round(serverAtReceive - received);
   }
 
+  /** Zapis pomiaru do typer.clock (at = zegar urządzenia w chwili pomiaru). */
+  const clockRecord = (offset, at) => ({ v: CLOCK_V, offset, at });
+
   /**
-   * Różnica, którą stosujemy teraz. saved = {offset, at} (at = zegar urządzenia w chwili pomiaru).
-   * Brak/uszkodzone dane, pomiar starszy niż 24 h albo „z przyszłości” → 0 (zegar urządzenia).
+   * Różnica, którą stosujemy teraz. saved = zapis z clockRecord.
+   * Brak/uszkodzone dane, zapis z wersji do v2.9.28 (bez v), pomiar starszy niż 24 h albo „z przyszłości”
+   * → 0 (zegar urządzenia, do czasu nowego pomiaru).
    */
   function activeOffset(saved, nowDevice) {
-    if (!saved || typeof saved !== 'object') return 0;
+    if (!saved || typeof saved !== 'object' || saved.v !== CLOCK_V) return 0;
     const { offset, at } = saved;
     if (!Number.isFinite(offset) || !Number.isFinite(at) || !Number.isFinite(nowDevice)) return 0;
     const age = nowDevice - at;
@@ -188,7 +193,7 @@
     TZ, DRAW_DAYS, DRAW_HOUR, offsetMin, fallbackOffsetMin, parts, dateISO, addDays, weekday,
     wallToInstant, drawInstant, nextScheduledDraw, lastScheduledDraw, targetDraw,
     formatDateTime, formatTime, hasIntlTimeZone: !!fmt,
-    CLOCK_MAX_AGE, CLOCK_WARN, measureOffset, activeOffset, clockIsWrong, devicePlatform,
+    CLOCK_MAX_AGE, CLOCK_WARN, measureOffset, clockRecord, activeOffset, clockIsWrong, devicePlatform,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TyperTime = api;
