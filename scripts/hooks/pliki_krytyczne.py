@@ -8,7 +8,8 @@ Rejestrowany dla trzech grup narzędzi (.claude/settings.json):
   python/node/bash/pwsh… z nazwą pliku krytycznego, git checkout/restore/apply pliku krytycznego;
 - Supabase MCP – każda akcja poza odczytem (list_*, get_*, search_*, query_logs, generate_typescript_types),
   m.in. apply_migration, deploy_edge_function, create_edge_function_secret, gałęzie, pauza; execute_sql,
-  gdy zapytanie nie jest samym odczytem (SELECT).
+  gdy zapytanie nie jest samym odczytem (SELECT) albo ma ponad LIMIT_SQL znaków.
+Wejście hooka puste, nieczytelne albo niepełne = też „ask” (WejscieNieczytelne), nigdy cicha zgoda.
 Właściciel zatwierdza każdą taką operację. Pozostałe: brak decyzji (zwykłe uprawnienia).
 Odczyt plików krytycznych (cat, grep, sed -n, git diff, testy) nie pyta. Tylko biblioteka standardowa.
 """
@@ -187,12 +188,17 @@ FUNKCJE_SKUTKI = re.compile(
     r"set_config|pg_notify|pg_switch_wal|pg_rotate_logfile|pg_create\w*|pg_drop\w*|pg_promote|pg_file_\w+|"
     r"pg_stat_reset\w*|pg_logical_\w+|pg_replication_\w+|txid_current|"
     r"(?:query|table|schema|database|cursor)_to_xml\w*|"      # wykonują zapytanie lub czytają tabelę podaną w tekście
+    r"ts_stat|ts_rewrite|"                                    # też wykonują zapytanie podane w tekście
     r"accept_group_rules|create_group|delete_my_account|draws_night_tick|join_group|process_draws|push_draw_check|"
     r"push_subscribe|push_test|request_draws|sessions_cleanup|bets_limit|bets_ranked|handle_new_user|reports_limit|"
     r"gh_dispatch_log_refresh|github_dispatch|github_tick)"
     r"\s*\(", re.I)
 # odczyt, który pokazuje sekrety: schemat vault oraz kolejka wysyłek pg_net (nagłówki z tokenem i hasłem powiadomień)
 SEKRETY = re.compile(r"\bvault\s*\.|\bdecrypted_secrets\b|\bhttp_request_queue\b", re.I)
+
+
+# Dłuższe zapytanie = pytanie od razu, bez analizy: hook ma 10 s, a po przekroczeniu czasu pytania mogłoby nie być.
+LIMIT_SQL = 200_000
 
 
 class NiejasnySql(ValueError):
@@ -326,7 +332,12 @@ def decyzja_mcp(tool: str, ti: dict) -> str | None:
     if akcja in ZAWSZE_MCP or not (akcja == "execute_sql" or akcja in ODCZYT_MCP
                                    or akcja.startswith(("list_", "get_", "search_"))):
         return f"Zmiana w Supabase ({akcja}) – właściciel zatwierdza każdą zmianę w bazie i funkcjach."
-    if akcja == "execute_sql" and not tylko_odczyt(str(ti.get("query") or "")):
+    if akcja != "execute_sql":
+        return None
+    sql = str(ti.get("query") or "")
+    if len(sql) > LIMIT_SQL:
+        return f"Zapytanie SQL jest zbyt długie do sprawdzenia (ponad {LIMIT_SQL} znaków) – właściciel zatwierdza je sam."
+    if not tylko_odczyt(sql):
         return ("Zapytanie SQL, które nie jest samym odczytem (SELECT), czyta sekrety (Vault, kolejka pg_net) albo jest niejasne "
                 "(np. niezamknięty tekst) – właściciel zatwierdza każdą zmianę w bazie (także test cofany na końcu) i każdy odczyt sekretów.")
     return None
@@ -353,14 +364,39 @@ def decyzja(data: dict, root: str) -> dict | None:
     }}
 
 
+class WejscieNieczytelne(ValueError):
+    """Nie wiadomo, jakie narzędzie i z czym jest wywoływane – hook pyta właściciela."""
+
+
+def wczytaj(surowe: bytes) -> dict:
+    """Dane od Claude Code: obiekt JSON (UTF-8) z nazwą narzędzia i jego parametrami; inaczej WejscieNieczytelne."""
+    try:
+        data = json.loads(surowe.decode("utf-8"))
+    except (ValueError, RecursionError) as e:      # zły JSON, puste wejście, złe UTF-8, zbyt głębokie zagnieżdżenie
+        raise WejscieNieczytelne("to nie jest poprawny JSON") from e
+    if not isinstance(data, dict):
+        raise WejscieNieczytelne("to nie jest obiekt JSON")
+    tool, ti = data.get("tool_name"), data.get("tool_input")
+    if not isinstance(tool, str) or not tool or not isinstance(ti, dict):
+        raise WejscieNieczytelne("brak nazwy narzędzia albo jego parametrów")
+    if tool in ("Bash", "PowerShell"):
+        wartosc = ti.get("command")
+    elif tool.startswith("mcp__"):
+        return data                                # parametry zależą od akcji; execute_sql bez zapytania i tak pyta
+    else:
+        wartosc = ti.get("file_path") or ti.get("notebook_path")
+    if not isinstance(wartosc, str) or not wartosc:
+        raise WejscieNieczytelne("brak polecenia albo ścieżki pliku")
+    return data
+
+
 def main() -> int:
     try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
-    except ValueError:
-        return 0
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
-    try:
-        out = decyzja(data, root)
+        data = wczytaj(sys.stdin.buffer.read())
+        out = decyzja(data, os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd())
+    except WejscieNieczytelne as e:
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                      "permissionDecisionReason": f"Hook plików krytycznych: nieczytelne dane na wejściu ({e})."}}
     except Exception as e:            # noqa: BLE001 – błąd analizy = pytanie, nie cicha zgoda
         out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
                                       "permissionDecisionReason": f"Hook plików krytycznych: błąd analizy ({type(e).__name__})."}}

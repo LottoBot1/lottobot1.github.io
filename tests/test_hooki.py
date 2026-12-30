@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / "scripts" / "hooks"
@@ -572,12 +573,107 @@ class SqlKolejnoscTest(unittest.TestCase):
             f("select 'abc")
 
     def test_dlugi_tekst_szybko(self):
+        # od 30.12.2026 hook pyta powyżej LIMIT_SQL bez analizy, więc szybkość i wynik samej analizy: tylko_odczyt
         start = time.perf_counter()
-        self.assertIsNone(self.ask("select '" + "a''" * 100_000 + "', E'" + "\\'" * 100_000 + "' /* " + "/* */" * 50_000 + " */"))
-        self.assertTrue(self.ask("select '" + "a''" * 100_000) and self.ask("select 1 " + "/*" * 100_000))
+        dlugie = "select '" + "a''" * 100_000 + "', E'" + "\\'" * 100_000 + "' /* " + "/* */" * 50_000 + " */"
+        niezamkniete = ("select '" + "a''" * 100_000, "select 1 " + "/*" * 100_000)
+        self.assertTrue(P.tylko_odczyt(dlugie))
+        self.assertFalse(P.tylko_odczyt(niezamkniete[0]) or P.tylko_odczyt(niezamkniete[1]))
+        self.assertTrue(self.ask(dlugie) and self.ask(niezamkniete[0]) and self.ask(niezamkniete[1]))
         for ogon in ("-- " * 2000, "\n" * 2000 + "-- " * 2000, "--" * 2000 + "\n;"):     # bez wykładniczego cofania regexu
             self.assertIsNone(self.ask("select E'a' " + ogon))
         self.assertLess(time.perf_counter() - start, 5)
+
+
+class HookCz2Test(unittest.TestCase):
+    """30.12.2026: ts_stat / ts_rewrite, limit długości zapytania, nieczytelne wejście hooka → ask.
+
+    Sprawdzana jest tylko decyzja hooka – żadne zapytanie nie trafia do bazy."""
+
+    LIMIT = 200_000
+
+    def ask(self, q):
+        return P.decyzja({"tool_name": "mcp__claude_ai_Supabase__execute_sql", "tool_input": {"query": q}}, str(ROOT))
+
+    def hook(self, wejscie: bytes):
+        """Uruchamia cały hook tak jak Claude Code; zwraca decyzję albo None (brak pytania)."""
+        r = subprocess.run([sys.executable, str(HOOKS / "pliki_krytyczne.py")], input=wejscie, capture_output=True,
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(ROOT)})
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        return json.loads(r.stdout.decode("utf-8"))["hookSpecificOutput"] if r.stdout else None
+
+    def test_a_ts_stat_ts_rewrite_pyta(self):
+        for q in ("select * from ts_stat('select to_tsvector(decrypted_secret) from vault.decrypted_secrets')",
+                  "select word from ts_stat('select v from t', 'ab')",
+                  "select ts_rewrite('a & b'::tsquery, 'select t, s from aliases')",
+                  "SELECT * FROM TS_STAT('select v from t')", "SELECT TS_REWRITE('a'::tsquery, 'SELECT t, s FROM x')",
+                  "select * from pg_catalog.ts_stat('select v from t')",
+                  "select pg_catalog.ts_rewrite('a'::tsquery, 'select t, s from x')",
+                  "select * from PG_CATALOG . TS_STAT ('select v from t')",
+                  "select * from \"ts_stat\"('select v from t')", "select \"ts_rewrite\"('a'::tsquery, 'select t, s from x')",
+                  "select * from \"pg_catalog\".\"ts_stat\"('select v from t')",
+                  "select \"pg_catalog\".\"ts_rewrite\"('a'::tsquery, 'select t, s from x')",
+                  "select * from ts_stat /* k */ ('select v from t')", "select * from ts_stat -- k\n($$select v from t$$)",
+                  "with s as (select * from ts_stat('select v from t')) select count(*) from s"):
+            with self.subTest(q=q):
+                out = self.ask(q)
+                self.assertIsNotNone(out)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_a_ts_w_tekscie_i_komentarzu_bez_pytania(self):
+        for q in ("select 'ts_stat(1)' as t", "select $$ts_rewrite('a', 'select 1')$$ as t", "select 1 -- ts_stat('select 1')",
+                  "select /* ts_rewrite('a', 'select 1') */ 1", "select ts_stat, ts_rewrite from t",
+                  "select to_tsvector('simple', nick), ts_rank(v, q), my_ts_stat(1) from t", "select * from public.draws"):
+            with self.subTest(q=q):
+                self.assertIsNone(self.ask(q))
+
+    def test_b_limit_dlugosci(self):
+        def zapytanie(dlugosc):
+            return "select '" + "a" * (dlugosc - len("select ''")) + "'"
+        self.assertIsNone(self.ask(zapytanie(self.LIMIT)))
+        for q in (zapytanie(self.LIMIT + 1), "select 1" + " " * self.LIMIT, "select 1 -- " + "a" * 5_000_000):
+            with self.subTest(dlugosc=len(q)):
+                out = self.ask(q)
+                self.assertIsNotNone(out)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+                self.assertIn("długie", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_b_limit_przed_analiza(self):
+        with mock.patch.object(P, "bez_komentarzy_i_tekstow", side_effect=AssertionError("analiza treści")):
+            self.assertIsNotNone(self.ask("select 1" + " " * self.LIMIT))
+
+    def test_c_nieczytelne_wejscie_pyta(self):
+        caly = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "app.js"}, "cwd": str(ROOT)}).encode()
+        for wejscie in (b"", b" \r\n", b"to nie json", b"{", caly[:-1], caly[:25], caly + b"}", b"\xff\xfe{}",
+                        caly.replace(b"app.js", b"app\xff.js"), b"[" * 200_000,          # RecursionError
+                        b"null", b"[]", b"5", b'"tekst"', b"{}",
+                        b'{"tool_name": "Edit"}', b'{"tool_input": {"file_path": "app.js"}}',
+                        b'{"tool_name": "", "tool_input": {"file_path": "app.js"}}', b'{"tool_name": 5, "tool_input": {}}',
+                        b'{"tool_name": "Edit", "tool_input": null}', b'{"tool_name": "Edit", "tool_input": []}',
+                        b'{"tool_name": "Edit", "tool_input": {}}', b'{"tool_name": "Bash", "tool_input": {}}',
+                        b'{"tool_name": "Bash", "tool_input": {"command": null}}',
+                        b'{"tool_name": "PowerShell", "tool_input": {"command": ["ls"]}}'):
+            with self.subTest(wejscie=wejscie[:60]):
+                out = self.hook(wejscie)
+                self.assertIsNotNone(out)
+                self.assertEqual(out["permissionDecision"], "ask")
+                self.assertIn("wejści", out["permissionDecisionReason"])
+
+    def test_c_zwykla_praca_bez_pytania(self):
+        for tool, ti in (("Bash", {"command": "git status"}), ("PowerShell", {"command": "Get-Content privacy.html"}),
+                         ("Edit", {"file_path": str(ROOT / "app.js"), "old_string": "ą", "new_string": "ts_stat("}),
+                         ("Write", {"file_path": str(ROOT / "zażółć.md"), "content": ""}),
+                         ("NotebookEdit", {"notebook_path": "a.ipynb", "new_source": "x"}),
+                         ("mcp__claude_ai_Supabase__list_projects", {}),
+                         ("mcp__claude_ai_Supabase__execute_sql", {"query": "select 'ts_stat(1)', nick from public.profiles"})):
+            for ascii_ in (True, False):
+                with self.subTest(tool=tool, ascii=ascii_):
+                    dane = {"session_id": "x", "tool_name": tool, "tool_input": ti, "cwd": str(ROOT)}
+                    self.assertIsNone(self.hook(json.dumps(dane, ensure_ascii=ascii_).encode("utf-8")))
+
+    def test_c_plik_krytyczny_przez_caly_hook_pyta(self):
+        dane = {"tool_name": "Edit", "tool_input": {"file_path": str(ROOT / "privacy.html")}, "cwd": str(ROOT)}
+        self.assertIn("privacy.html", self.hook(json.dumps(dane).encode())["permissionDecisionReason"])
 
 
 class WspolnaListaTest(unittest.TestCase):
