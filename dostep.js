@@ -71,6 +71,22 @@
     return guest.concat(add.filter(b => !ids.has(b.id)));
   }
 
+  /** Zmiana konta (v2.9.30): co zrobić z listą zakładów na ekranie tej karty. Karty przeglądarki mają wspólną pamięć
+      (storedOwner = typer.owner), ale każda ma własną listę, dlatego karta pamięta, czyja ona jest (listOwner).
+      userId – zalogowane konto albo null (wylogowanie / wygasła sesja).
+      list: 'keep' – bez zmian, 'empty' – wyczyść, 'stored' – wczytaj z pamięci (inna karta zapisała już listę tego konta);
+      write – zapisz pustą listę i właściciela w pamięci (nie, gdy inna karta zapisała tam już dane następnego konta);
+      sync – synchronizuj z kontem. */
+  function accountSwitch({ userId, event, listOwner, storedOwner }) {
+    if (!userId) return { list: listOwner ? 'empty' : 'keep', write: !!listOwner && storedOwner === listOwner, sync: false };
+    const same = listOwner === userId, saved = storedOwner === userId;
+    return {
+      list: same || (!listOwner && !storedOwner) ? 'keep' : saved ? 'stored' : 'empty',
+      write: !saved,
+      sync: !same || !saved || event === 'SIGNED_IN' || event === 'INITIAL_SESSION',
+    };
+  }
+
   // ---------------------------------------------------------------- ekran 18+ (zgodność prawna, runda 3)
   // Potwierdzenie pełnoletności zapamiętane na urządzeniu (localStorage 'typer.adult'): {v: 1, at: ISO}.
   const ADULT_KEY = 'typer.adult';
@@ -83,7 +99,7 @@
   }
 
   const api = { PENDING_MAX_AGE, ACCOUNT_VIEWS, ACCOUNT_FEATURES, needsAccountView, needsAccount,
-    validSet, pendingSets, pendingJoin, movedId, toMoved, splitLegacy, mergeGuest,
+    validSet, pendingSets, pendingJoin, movedId, toMoved, splitLegacy, mergeGuest, accountSwitch,
     ADULT_KEY, adultRecord, adultConfirmed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TyperDostep = api;

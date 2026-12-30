@@ -7,7 +7,9 @@ window.Cloud = (() => {
   const QKEY = 'typer.queue';
   const enabled = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase && window.supabase.createClient);
 
-  let sb = null, user = null, flushing = null, lastSync = null;
+  let sb = null, user = null, lastSync = null;
+  let shown;                       // konto, którego dane pokazuje aplikacja (ostatnie przekazane do handlers.auth)
+  const flushing = new Map();      // trwające wysyłki: konto → obietnica (zawieszona wysyłka A nie blokuje B)
   // now – zegar aplikacji (poprawiony o przesunięcie zegara urządzenia, app.js); domyślnie zegar urządzenia
   const handlers = { auth: () => {}, recovery: () => {}, status: () => {}, rejected: () => {}, now: () => new Date() };
 
@@ -16,11 +18,40 @@ window.Cloud = (() => {
   // Operacje zapisane przez starsze wersje dostają qid przy pierwszym odczycie (od razu zapisany).
   let qseq = 0;
   const newQid = () => Date.now().toString(36) + '-' + (++qseq).toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  // Konto w kolejce (v2.9.30): każda operacja ma „acc” (identyfikator konta, na którym powstała) i „at” (czas dodania).
+  // Wysyłamy, pokazujemy i kasujemy przy wylogowaniu tylko operacje danego konta – na wspólnym urządzeniu zmiany osoby A
+  // czekają na jej powrót i nigdy nie trafiają na konto osoby B. Operacje ze starszych wersji (bez „acc”) należą do
+  // typer.owner; gdy nie wiadomo czyje (acc: null) – nie są wysyłane i znikają po 30 dniach (purgeQ).
+  const KEEP_MS = 30 * 24 * 3600 * 1000;
+  const owner = () => { try { return JSON.parse(localStorage.getItem('typer.owner')) || null; } catch { return null; } };
+  const account = () => shown || owner() || user?.id || null;
+  const stamp = () => handlers.now().toISOString();
+  const newOp = (op, acc) => ({ ...op, qid: newQid(), acc, at: stamp() });
   const loadQ = () => {
     let q; try { q = JSON.parse(localStorage.getItem(QKEY)) || []; } catch { return []; }
-    if (q.some(o => !o.qid)) { q = q.map(o => o.qid ? o : { ...o, qid: newQid() }); saveQ(q); }
+    if (q.some(o => !o.qid || o.acc === undefined || !o.at)) {
+      const own = owner();
+      q = q.map(o => ({ ...o, qid: o.qid || newQid(), acc: o.acc === undefined ? own : o.acc, at: o.at || stamp() }));
+      saveQ(q);
+    }
     return q;
   };
+  const ownQ = acc => (acc ? loadQ().filter(o => o.acc === acc) : []);
+  const dropAccount = acc => { if (acc) saveQ(loadQ().filter(o => o.acc !== acc)); };
+  /** Przy uruchomieniu: zmiany kont innych niż konto tego urządzenia usuwamy po 30 dniach od dodania (privacy.html pkt 4).
+      Data nieczytelna albo z przyszłości (przestawiony zegar) liczy się od teraz. */
+  function purgeQ() {
+    const q = loadQ(), acc = account(), now = handlers.now().getTime();
+    let changed = false;
+    const left = [];
+    for (const o of q) {
+      const t = Date.parse(o.at);
+      if (!(t <= now + 24 * 3600 * 1000)) { left.push({ ...o, at: stamp() }); changed = true; continue; }
+      if ((!acc || o.acc !== acc) && now - t > KEEP_MS) { changed = true; continue; }
+      left.push(o);
+    }
+    if (changed) saveQ(left);
+  }
 
   const toRow = b => ({ id: b.id, created_at: b.t, nums: b.nums, method: String(b.method || 'manual').slice(0, 20),
     base: b.base === 'lottoplus' ? 'lottoplus' : 'lotto', plus: !!b.plus, played: !!b.played,
@@ -45,7 +76,7 @@ window.Cloud = (() => {
   const isRejected = id => loadRej().has(id);
 
   function status() {
-    handlers.status({ enabled, user, pending: loadQ().length, lastSync, online: navigator.onLine });
+    handlers.status({ enabled, user, pending: ownQ(account()).length, lastSync, online: navigator.onLine });
   }
 
   // Polskie komunikaty dla typowych błędów logowania
@@ -84,6 +115,7 @@ window.Cloud = (() => {
 
   async function init(h) {
     Object.assign(handlers, h);
+    purgeQ();
     if (!enabled) { status(); return; }
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'typer.auth' },
@@ -94,7 +126,7 @@ window.Cloud = (() => {
       if (event === 'PASSWORD_RECOVERY') handlers.recovery();
       if (prev !== user?.id || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
         // nie wołamy Supabase bezpośrednio w callbacku (zalecenie biblioteki)
-        setTimeout(() => handlers.auth(user, event), 0);
+        setTimeout(() => { shown = user?.id || null; handlers.auth(user, event); }, 0);
       }
       status();
     });
@@ -138,6 +170,7 @@ window.Cloud = (() => {
   }
   // Wylogowanie musi działać ZAWSZE – także bez internetu i przy zawieszonym zapytaniu.
   async function signOut() {
+    const acc = account();   // kasujemy zmiany tylko tego konta – zmiany innych osób czekają dalej
     // daj maks. 3 s na wysłanie zaległych zmian, potem wyloguj niezależnie od wyniku
     await Promise.race([flush().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
     // powiadomienia: usuń adres tego urządzenia (maks. 3 s) – bez internetu wystarczy wypisanie u dostawcy
@@ -148,14 +181,15 @@ window.Cloud = (() => {
     } catch (e) { console.warn('signOut:', e); }
     // twarde czyszczenie, gdyby biblioteka nie usunęła sesji (np. błąd sieci)
     try { Object.keys(localStorage).filter(k => k.startsWith('typer.auth')).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
-    saveQ([]); lastSync = null;
-    if (user) { user = null; handlers.auth(null, 'SIGNED_OUT'); }   // gdy biblioteka nie wysłała zdarzenia
+    dropAccount(acc); lastSync = null;
+    if (user) { user = null; shown = null; handlers.auth(null, 'SIGNED_OUT'); }   // gdy biblioteka nie wysłała zdarzenia
     status();
   }
   async function deleteAccount() {
+    const acc = user?.id || account();
     const { error } = await sb.rpc('delete_my_account');   // usuwa też wszystkie adresy powiadomień konta
     if (error) throw new Error(plError(error));
-    saveQ([]);
+    dropAccount(acc);
     if (window.TyperPush) await window.TyperPush.unsubscribeLocal().catch(() => {});
     await sb.auth.signOut({ scope: 'local' }).catch(() => {});
     status();
@@ -228,35 +262,58 @@ window.Cloud = (() => {
   // ---------------------------------------------------------- zakłady
   // Kolejka działa też bez aktywnej sesji, jeśli na urządzeniu jest zalogowany właściciel (typer.owner) –
   // np. bez internetu sesja nie może się odświeżyć. Wyśle się po powrocie połączenia (flush wymaga sesji).
-  const ownerKnown = () => { try { const v = JSON.parse(localStorage.getItem('typer.owner')); return !!v; } catch { return false; } };
-  const canQueue = () => !!user || ownerKnown();
-  function push(bet) { if (!canQueue()) return; const q = loadQ().filter(o => !(o.op === 'upsert' && o.bet.id === bet.id)); q.push({ op: 'upsert', bet, qid: newQid() }); saveQ(q); flush(); }
-  function remove(id) { if (!canQueue()) return; const q = loadQ().filter(o => o.bet?.id !== id && o.id !== id); q.push({ op: 'delete', id, qid: newQid() }); saveQ(q); flush(); }
-
-  const retryLater = e => isNetErr(e) || e.status >= 500 || e.code === 'PGRST301';   // sieć, serwer, wygasła sesja
-  const sendUpserts = ops => sb.from('bets').upsert(ops.map(o => ({ ...toRow(o.bet), user_id: user.id })), { onConflict: 'user_id,id' });
-  // Usuwa z kolejki dokładnie te operacje (po qid) – zmiany dopisane w czasie wysyłki zostają.
-  function dropSent(ops) {
-    const ids = new Set(ops.map(o => o.qid));
-    const q = loadQ().filter(o => !ids.has(o.qid)); saveQ(q);
-    return { q, stuck: loadQ().some(o => ids.has(o.qid)) };   // stuck: nie da się zapisać kolejki – przerwij, zamiast powtarzać
+  // Nowa zmiana zastępuje wcześniejszą tylko w obrębie tego samego konta.
+  function push(bet) {
+    const acc = account(); if (!acc) return;
+    const q = loadQ().filter(o => !(o.acc === acc && o.op === 'upsert' && o.bet.id === bet.id));
+    q.push(newOp({ op: 'upsert', bet }, acc)); saveQ(q); flush();
+  }
+  function remove(id) {
+    const acc = account(); if (!acc) return;
+    const q = loadQ().filter(o => o.acc !== acc || (o.bet?.id !== id && o.id !== id));
+    q.push(newOp({ op: 'delete', id }, acc)); saveQ(q); flush();
   }
 
+  // Odmowa dostępu (token wygasł albo należy do innego konta) to nie błąd zakładu – zmiana czeka na ponowne zalogowanie.
+  const authErr = e => ['42501', 'PGRST301', 'PGRST302', 'PGRST303'].includes(String(e.code || ''));
+  const retryLater = e => isNetErr(e) || e.status >= 500 || authErr(e);   // sieć, serwer, sesja
+  const sendUpserts = (ops, uid) => sb.from('bets').upsert(ops.map(o => ({ ...toRow(o.bet), user_id: uid })), { onConflict: 'user_id,id' });
+  /** Czy nadal zalogowane jest to konto – w aplikacji i w bibliotece (inna karta mogła zmienić sesję bez zdarzenia tutaj). */
+  async function sessionIs(uid) {
+    if (user?.id !== uid) return false;
+    try {
+      const { data } = await sb.auth.getSession();
+      return data?.session?.user?.id === uid && user?.id === uid;
+    } catch { return false; }
+  }
+  // Usuwa z kolejki dokładnie te operacje (po qid) – zmiany dopisane w czasie wysyłki zostają.
+  function dropSent(ops, uid) {
+    const ids = new Set(ops.map(o => o.qid));
+    saveQ(loadQ().filter(o => !ids.has(o.qid)));
+    const q = ownQ(uid);
+    return { q, stuck: q.some(o => ids.has(o.qid)) };   // stuck: nie da się zapisać kolejki – przerwij, zamiast powtarzać
+  }
+
+  // Wysyła zmiany zalogowanego konta (i tylko jego). Konto sprawdzamy przed każdym zapytaniem, bo może się zmienić w trakcie.
   function flush() {
-    if (!user || !sb) return Promise.resolve();
-    if (flushing) return flushing;
-    flushing = (async () => {
-      let q = loadQ();
+    const uid = user?.id;
+    if (!uid || !sb) return Promise.resolve();
+    if (flushing.has(uid)) return flushing.get(uid);
+    const run = (async () => {
+      let q = ownQ(uid);
       const rejected = [];
       send: while (q.length && navigator.onLine !== false) {
         // zbiorczo: kolejne upserty w jednym zapytaniu
         const op = q[0];
         let n = 1, error;
+        if (!await sessionIs(uid)) break;
         if (op.op === 'upsert') {
           while (n < q.length && n < 200 && q[n].op === 'upsert') n++;
-          ({ error } = await sendUpserts(q.slice(0, n)));
+          ({ error } = await sendUpserts(q.slice(0, n), uid));
         } else {
-          ({ error } = await sb.from('bets').delete().eq('user_id', user.id).eq('id', op.id));
+          ({ error } = await sb.from('bets').delete().eq('user_id', uid).eq('id', op.id));
+          // przy cudzej sesji baza nie zgłasza błędu, tylko nic nie usuwa – wtedy usunięcie czeka dalej
+          if (!error && !await sessionIs(uid)) break;
         }
         let done = q.slice(0, n);
         if (error) {
@@ -265,8 +322,9 @@ window.Cloud = (() => {
             // Q1-10: serwer odrzucił partię – wysyłamy pojedynczo, żeby jeden błędny zakład nie blokował pozostałych
             done = [];
             for (const o of q.slice(0, n)) {
-              const { error: e1 } = await sendUpserts([o]);
-              if (e1 && retryLater(e1)) { const r = dropSent(done); q = r.q; break send; }
+              if (!await sessionIs(uid)) { dropSent(done, uid); break send; }
+              const { error: e1 } = await sendUpserts([o], uid);
+              if (e1 && retryLater(e1)) { dropSent(done, uid); break send; }
               if (e1) { rejected.push(e1); markRejected([o.bet.id], true); console.warn('Pominięto zmianę odrzuconą przez serwer:', e1.message); }
               else { lastSync = new Date(); markRejected([o.bet.id], false); }
               done.push(o);
@@ -279,21 +337,27 @@ window.Cloud = (() => {
           lastSync = new Date();
           markRejected(done.filter(o => o.op === 'upsert').map(o => o.bet.id), false);
         }
-        const r = dropSent(done);
+        const r = dropSent(done, uid);
         q = r.q;
         if (r.stuck) break;
       }
-      if (rejected.length) handlers.rejected(rejected.length, plError(rejected[0]));
+      if (rejected.length && user?.id === uid) handlers.rejected(rejected.length, plError(rejected[0]));
       status();
-    })().finally(() => { flushing = null; });
-    return flushing;
+    })().finally(() => { flushing.delete(uid); });
+    flushing.set(uid, run);
+    return run;
   }
 
   /* Pełna synchronizacja: wysyła kolejkę, pobiera wszystko z chmury i łączy z lokalnymi.
      - lokalny zakład bez znacznika "synced" = nowy → wysyłamy,
-     - lokalny ze znacznikiem, a nie ma go w chmurze = usunięty na innym urządzeniu → znika. */
-  async function fullSync(localBets) {
-    if (!user) return null;
+     - lokalny ze znacznikiem, a nie ma go w chmurze = usunięty na innym urządzeniu → znika,
+     - zmiany tego konta, które czekały w kolejce (np. po wygaśnięciu sesji), wracają na listę.
+     listOwner – konto, do którego należy lista (app.js). Zwraca null, gdy to inne konto albo konto zmieniło się w trakcie. */
+  async function fullSync(localBets, listOwner = account()) {
+    const uid = user?.id;
+    if (!uid || account() !== uid || listOwner !== uid) return null;
+    const queued = () => ownQ(uid).filter(o => o.op === 'upsert').map(o => o.bet);
+    const before = queued();
     await flush();
     const rows = [];
     for (let from = 0; ; from += 1000) {
@@ -302,22 +366,27 @@ window.Cloud = (() => {
       rows.push(...data);
       if (data.length < 1000) break;
     }
+    if (!await sessionIs(uid)) return null;
     const remote = new Map(rows.map(r => [r.id, fromRow(r)]));
-    const q0 = loadQ();
-    q0.filter(o => o.op === 'delete').forEach(o => remote.delete(o.id));   // usunięte offline, jeszcze nie wysłane
-    const pendingIds = new Set(q0.filter(o => o.op === 'upsert').map(o => o.bet.id));
-    const fresh = [];
+    const deleted = new Set(ownQ(uid).filter(o => o.op === 'delete').map(o => o.id));
+    deleted.forEach(id => remote.delete(id));   // usunięte offline, jeszcze nie wysłane
+    const after = queued(), pendingIds = new Set(after.map(b => b.id));
+    const rej0 = loadRej(), fresh = [];
+    // z kolejki na listę: czekające na wysłanie i przed chwilą odrzucone przez serwer (przyjęte są już w remote)
+    for (const b of [...after, ...before.filter(x => !x.synced && !pendingIds.has(x.id) && rej0.has(x.id))]) {
+      if (!remote.has(b.id) && !deleted.has(b.id)) remote.set(b.id, b);
+    }
     for (const b of localBets) {
-      if (remote.has(b.id)) continue;
-      if (pendingIds.has(b.id)) { remote.set(b.id, b); continue; }
+      if (remote.has(b.id) || deleted.has(b.id)) continue;
       if (!b.synced) fresh.push(b);
     }
     if (fresh.length) {
-      fresh.forEach(b => { const q = loadQ(); q.push({ op: 'upsert', bet: b, qid: newQid() }); saveQ(q); });
+      saveQ([...loadQ(), ...fresh.map(b => newOp({ op: 'upsert', bet: b }, uid))]);
       await flush();
+      if (user?.id !== uid) return null;
       // Q1-03: „synced” tylko dla zakładów, które serwer przyjął. Odrzucone i czekające w kolejce (brak sieci)
       // zostają bez znacznika – nie znikną przy następnej synchronizacji.
-      const rej = loadRej(), waiting = new Set(loadQ().filter(o => o.op === 'upsert').map(o => o.bet.id));
+      const rej = loadRej(), waiting = new Set(queued().map(b => b.id));
       fresh.forEach(b => {
         const ok = !rej.has(b.id) && !waiting.has(b.id);
         const { synced: _s, ...rest } = b;
@@ -334,6 +403,6 @@ window.Cloud = (() => {
     init, signUp, signIn, signOut, resetPassword, updatePassword, reauthenticate, deleteAccount, getProfile, setNick,
     ranking, myStats, myGroups, createGroup, joinGroup, leaveGroup, deleteGroup, acceptRules, groupMembers, report,
     pushSave, pushDelete, pushTest, pushOffDevice,
-    push, remove, flush, fullSync, pending: () => loadQ().length, isRejected,
+    push, remove, flush, fullSync, pending: () => ownQ(account()).length, isRejected,
   };
 })();

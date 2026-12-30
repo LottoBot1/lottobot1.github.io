@@ -95,3 +95,22 @@ test('ekran 18+: brak, uszkodzony lub z przyszłości zapis = pokaż ekran', () 
   }
   assert.equal(D.adultConfirmed({ v: 1, at: '2026-11-25T18:00:00Z' }, now), false, 'z przyszłości');
 });
+
+// v2.9.30: zmiana konta – co z listą zakładów na ekranie karty
+test('accountSwitch: lista innego konta jest zawsze podmieniana, cudza pamięć nienaruszona', () => {
+  const sw = (userId, event, listOwner, storedOwner) => { const r = D.accountSwitch({ userId, event, listOwner, storedOwner }); return [r.list, r.write, r.sync]; };
+  assert.deepEqual(sw('A', 'SIGNED_IN', null, null), ['keep', true, true], 'pierwsze logowanie');
+  assert.deepEqual(sw('A', 'SIGNED_IN', 'A', 'A'), ['keep', false, true], 'to samo konto');
+  assert.deepEqual(sw('A', 'TOKEN_REFRESHED', 'A', 'A'), ['keep', false, false]);
+  assert.deepEqual(sw('B', 'SIGNED_IN', 'A', 'A'), ['empty', true, true], 'A → B wprost');
+  assert.deepEqual(sw('B', 'PASSWORD_RECOVERY', 'A', 'A'), ['empty', true, true], 'link do nowego hasła B');
+  assert.deepEqual(sw('B', 'SIGNED_IN', 'A', null), ['empty', true, true], 'inna karta już wylogowała A');
+  assert.deepEqual(sw('B', 'SIGNED_OUT', 'A', 'B'), ['stored', false, true], 'inna karta już zalogowała B');
+  assert.deepEqual(sw('A', 'SIGNED_IN', null, 'A'), ['stored', false, true], 'karta gościa, A zalogowane w innej karcie');
+  assert.deepEqual(sw('A', 'SIGNED_IN', 'A', null), ['keep', true, true], 'powrót A po wylogowaniu w innej karcie');
+  assert.deepEqual(sw('A', 'SIGNED_IN', 'A', 'B'), ['keep', true, true], 'spóźnione zdarzenie A – następne zdarzenie B podmieni listę');
+  assert.deepEqual(sw(null, 'SIGNED_OUT', 'A', 'A'), ['empty', true, false], 'wylogowanie');
+  assert.deepEqual(sw(null, 'SIGNED_OUT', 'A', null), ['empty', false, false], 'inna karta już wylogowała');
+  assert.deepEqual(sw(null, 'SIGNED_OUT', 'A', 'B'), ['empty', false, false], 'spóźniona karta nie rusza danych B');
+  assert.deepEqual(sw(null, 'SIGNED_OUT', null, null), ['keep', false, false], 'gość');
+});

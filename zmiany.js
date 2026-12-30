@@ -7,6 +7,10 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.30', date: '2026-12-30', items: [
+      'Zakłady zapisane bez internetu trafiają zawsze na właściwe konto, także na wspólnym urządzeniu.',
+      'Zaktualizowana polityka prywatności.',
+    ] },
     { v: '2.9.29', date: '2026-12-30', items: [
       'Dokładniejszy zegar i odliczanie do losowania.',
       'Wygodniejszy ekran Start na komputerze.',

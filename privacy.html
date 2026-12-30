@@ -17,7 +17,7 @@
   <div class="doc card">
     <p><a href="./">← Wróć do aplikacji</a></p>
     <h1>Zasady prywatności Typer49</h1>
-    <p class="muted">Polityka obowiązuje od 18.12.2026</p>
+    <p class="muted">Polityka obowiązuje od 30.12.2026</p>
 
     <h2>1. Kto przetwarza dane</h2>
     <p>Administratorem danych jest Marcin Tworogowski, twórca aplikacji Typer49. Kontakt we wszystkich sprawach dotyczących danych: <a id="contact" href="mailto:typer49.kontakt@gmail.com"><b>typer49.kontakt@gmail.com</b></a>.</p>
@@ -50,7 +50,7 @@
       <li><b>Wysyłane do naszej bazy (Supabase), gdy masz konto:</b>
         <ul>
           <li><b>sesja logowania</b> (typer.auth…) – dołączana do każdego połączenia z bazą, żeby potwierdzić, że to Ty;</li>
-          <li><b>kolejka zmian</b> (typer.queue) – zmiany w zakładach zrobione bez internetu, wysyłane, gdy połączenie wróci;</li>
+          <li><b>kolejka zmian</b> (typer.queue) – zmiany w zakładach zrobione bez internetu, z identyfikatorem konta i czasem dodania; wysyłane tylko na to konto, gdy jest zalogowane i połączenie wróci; usuwane od razu po użyciu „Wyloguj” lub usunięciu konta, a zmiany konta, które nie jest zalogowane – po 30 dniach, przy najbliższym uruchomieniu aplikacji;</li>
           <li><b>zakłady konta</b> (lotto2.bets) – kopia zakładów z Twojego konta, żeby aplikacja działała też bez internetu;</li>
           <li><b>zakłady nieprzyjęte przez serwer</b> (typer.rejected) – same identyfikatory zakładów, żeby oznaczyć je „nie zapisano na koncie”, oraz <b>błędne wpisy</b> (lotto2.bets.bad) – zakłady z nieczytelną datą lub liczbami (np. z importowanego pliku), odłożone, żeby nie psuły ekranu; nie są wysyłane;</li>
           <li><b>zestaw czekający na zalogowanie</b> (typer.pendingSave, najwyżej 7 dni) i <b>kod zaproszenia do grupy</b> (typer.pendingJoin, najwyżej 7 dni) – po zalogowaniu zestaw zapisuje się na koncie, a kod służy do dołączenia do grupy;</li>

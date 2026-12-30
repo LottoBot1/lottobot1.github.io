@@ -126,7 +126,8 @@
     lastGen: [],
     statsCache: {},
   };
-  const saveBets = () => { store.set('lotto2.bets', state.bets); renderBadge(); };
+  // v2.9.30: karta, której lista należy do innego konta niż zapisane na urządzeniu (zmienione w innej karcie), nie nadpisuje pamięci
+  const saveBets = () => { if (store.get(OWNER_KEY, null) === listOwner) store.set('lotto2.bets', state.bets); renderBadge(); };
   // Q1-02: zapisany zakład ze złą datą albo złymi liczbami (np. z importu starszej wersji) psuł ekran Zakładów.
   // Takie wpisy nie są wyświetlane ani wysyłane, ale też nie są kasowane – leżą osobno (lotto2.bets.bad).
   (function separateBadBets() {
@@ -150,6 +151,7 @@
   const TH = window.TyperHaslo || { field: a => `<input class="input" type="password" ${a}>`, hideAll() {}, bind() {} };
   const OWNER_KEY = 'typer.owner', GUEST_KEY = 'lotto2.bets.guest';
   const PENDING_SAVE = 'typer.pendingSave', PENDING_JOIN = 'typer.pendingJoin';
+  let listOwner = store.get(OWNER_KEY, null);   // konto, do którego należy state.bets w tej karcie (TD.accountSwitch)
   let guestBets = store.get(GUEST_KEY, []);
   const saveGuest = () => store.set(GUEST_KEY, guestBets);
   (function separateGuestBets() {
@@ -1220,8 +1222,9 @@
   async function syncNow(silent = true) {
     if (!Cloud.user) return;
     try {
-      const merged = await Cloud.fullSync(state.bets);
-      if (merged) { state.bets = merged; saveBets(); confirmGuestMoved(); renderAll(); }
+      const merged = await Cloud.fullSync(state.bets, listOwner);
+      if (!merged) return;                 // konto zmieniło się w trakcie – zsynchronizuje się nowe (onAuth)
+      state.bets = merged; saveBets(); confirmGuestMoved(); renderAll();
       // Q1-03: zakłady odrzucone przez serwer zostają na urządzeniu z oznaczeniem – nie zakrywamy tego „✓”
       // (przy cichej synchronizacji komunikat daje już kolejka: handlers.rejected)
       const rej = state.bets.filter(b => !b.synced && Cloud.isRejected?.(b.id)).length;
@@ -1248,11 +1251,14 @@
       localStorage.removeItem(PENDING_JOIN);
       // v2.9.25: bez akceptacji zasad (Anuluj / brak sieci) zaproszenie czeka dalej (najwyżej 7 dni)
       if (join) tryJoin(join).then(ok => { if (!ok) { store.set(PENDING_JOIN, joinRaw); toast(TGR.MSG_RULES_NEEDED); } });
-      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+      // v2.9.30: zmiana konta zawsze podmienia listę – także po linku do nowego hasła (PASSWORD_RECOVERY) i w drugiej karcie
+      const sw = TD.accountSwitch({ userId: user.id, event, listOwner, storedOwner: store.get(OWNER_KEY, null) });
+      if (sw.sync) {
         // Zakłady gościa nie trafiają na konto automatycznie – leżą osobno (guestBets), przeniesienie tylko przyciskiem.
-        const owner = store.get(OWNER_KEY, null);
-        if (owner && owner !== user.id) { state.bets = []; saveBets(); }   // zakłady innej osoby z tego urządzenia
-        store.set(OWNER_KEY, user.id);
+        if (sw.list !== 'keep') state.bets = sw.list === 'stored' ? TZK.splitStored(store.get('lotto2.bets', [])).ok : [];   // zakłady innej osoby
+        if (sw.write) { store.set('lotto2.bets', state.bets); store.set(OWNER_KEY, user.id); }
+        listOwner = user.id;
+        if (sw.list !== 'keep') renderAll();
         await syncNow(true);
         const hadPending = !!store.get(PENDING_SAVE, null);
         applyPendingSave();
@@ -1264,7 +1270,10 @@
     } else {
       // wylogowanie: usuń dane konta z urządzenia (prywatność na wspólnych urządzeniach).
       // Zakłady gościa zostają; te, których przeniesienia konto jeszcze nie potwierdziło, wracają na listę gościa.
-      if (store.get(OWNER_KEY, null)) { state.bets = []; saveBets(); store.set(OWNER_KEY, null); }
+      const sw = TD.accountSwitch({ userId: null, event, listOwner, storedOwner: store.get(OWNER_KEY, null) });
+      if (sw.list === 'empty') state.bets = [];
+      if (sw.write) { store.set('lotto2.bets', []); store.set(OWNER_KEY, null); }
+      listOwner = null;
       if (guestBets.some(b => b.moved)) { guestBets = guestBets.map(({ moved, ...b }) => b); saveGuest(); }   // eslint-disable-line no-unused-vars
       acct.profile = null; acct.recovery = false; acct.pwCode = null; rk.groups = []; rk.group = null; rk.guestLater = false;
       renderAll();
