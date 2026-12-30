@@ -60,6 +60,12 @@ test('adres biblioteki taki sam w index.html, CSP i sw.js; wiek.js w <head> i w 
   assert.match(read('sw.js'), /SHELL = \[[^\]]*'wiek\.js'/);
 });
 
+test('skrypty w <body> mają defer (CSP w <meta> wyłącza pobieranie z wyprzedzeniem – bez defer wczytują się po kolei)', () => {
+  const h = read('index.html'), tags = [...h.slice(h.indexOf('<body')).matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
+  assert.ok(tags.length > 10 && tags[tags.length - 1].includes('src="app.js"'));
+  for (const t of tags) assert.match(t, /^<script defer src="/, t);
+});
+
 test('wiek.js: ekran 18+ ukryty tylko przy poprawnym zapisie', () => {
   const vm = require('node:vm');
   const run = value => {

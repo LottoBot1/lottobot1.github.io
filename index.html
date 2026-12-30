@@ -368,24 +368,25 @@
       </div>
     </div>
   </div>
-  <script src="config.js"></script>
+  <!-- defer obowiązkowe: przy CSP w <meta> przeglądarka nie pobiera skryptów z wyprzedzeniem i bez defer wczytuje je po kolei (v2.9.32) -->
+  <script defer src="config.js"></script>
   <!-- SRI (audyt A2): hash dokładnie tego pliku; przy zmianie wersji biblioteki policzyć na nowo i zmienić też CDN w sw.js oraz adres w CSP (na górze tego pliku) -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
-  <script src="cloud.js"></script>
-  <script src="time.js"></script>
-  <script src="bilans.js"></script>
-  <script src="systemy.js"></script>
-  <script src="push.js"></script>
-  <script src="dostep.js"></script>
-  <script src="wersja.js"></script>
-  <script src="haslo.js"></script>
-  <script src="zmiany.js"></script>
-  <script src="odmiana.js"></script>
-  <script src="zaklady.js"></script>
-  <script src="zasady.js"></script>
-<script src="karta.js"></script>
-<script src="nawigacja.js"></script>
-  <script src="start.js"></script>
-  <script src="app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script defer src="cloud.js"></script>
+  <script defer src="time.js"></script>
+  <script defer src="bilans.js"></script>
+  <script defer src="systemy.js"></script>
+  <script defer src="push.js"></script>
+  <script defer src="dostep.js"></script>
+  <script defer src="wersja.js"></script>
+  <script defer src="haslo.js"></script>
+  <script defer src="zmiany.js"></script>
+  <script defer src="odmiana.js"></script>
+  <script defer src="zaklady.js"></script>
+  <script defer src="zasady.js"></script>
+<script defer src="karta.js"></script>
+<script defer src="nawigacja.js"></script>
+  <script defer src="start.js"></script>
+  <script defer src="app.js"></script>
 </body>
 </html>

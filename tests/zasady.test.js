@@ -48,7 +48,7 @@ test('aplikacja: zasady przed pseudonimem, założeniem i dołączeniem do grupy
   assert.match(app, /if \(!ok\) \{ store\.set\(PENDING_JOIN, joinRaw\)/);
   assert.match(app, /m\.is_me \? '' : `<button class="link-btn" data-rnick/);
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  assert.ok(html.indexOf('zasady.js') > 0 && html.indexOf('<script src="zasady.js"') < html.indexOf('<script src="app.js"'));
+  assert.ok(html.indexOf('zasady.js') > 0 && html.indexOf('<script defer src="zasady.js"') < html.indexOf('<script defer src="app.js"'));
 });
 
 test('P22 pkt 3 (v2.9.26): decyzja administratora – „poinformujemy Cię w aplikacji lub e-mailem”', () => {
