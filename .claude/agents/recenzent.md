@@ -30,7 +30,8 @@ Najpierw przeczytaj CLAUDE.md w katalogu projektu – to źródło zasad.
 2. **Testy** – czy nowe zachowania mają testy (`tests/*.test.js`, `tests/test_*.py`); uruchom testy i podaj wynik.
 3. **Zgodność z CLAUDE.md** – `VERSION` w `sw.js` podbity przy zmianie plików aplikacji, wpis w `zmiany.js`
    dla zmian widocznych, przypięte wersje bibliotek, `esc()` przy `innerHTML` z danymi użytkownika,
-   autor commitów lotto-bot, brak danych osobowych właściciela poza `privacy.html` pkt 1.
+   autor commitów lotto-bot, brak danych osobowych właściciela poza `privacy.html` pkt 1
+   i `testy.html`, krok 1 (do usunięcia tej strony po teście zamkniętym).
 4. **Zasady prawne (teksty widoczne dla użytkownika)** – zakazane słowa: „gorące/zimne”, „model”, „AI”,
    „sieć neuronowa”, „zaległość”, „faworyzuje”, „gwarancja” bez warunku, zachęty „zagraj”, „rywalizuj”;
    żadnej obietnicy większej szansy wygranej ani przedstawiania trafień/kwot jako efektu aplikacji;
