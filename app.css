@@ -367,6 +367,11 @@ body.home-paused .home-bg i, body.home-paused .cd.sec b { animation-play-state: 
 .ball.dim { filter: grayscale(.85) brightness(.75); opacity: .55; }
 .ball.hit { outline: 3px solid var(--ok); outline-offset: 2px; }
 .ball.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1) both; }
+.ball.pop:nth-child(2) { animation-delay: 70ms; }
+.ball.pop:nth-child(3) { animation-delay: 140ms; }
+.ball.pop:nth-child(4) { animation-delay: 210ms; }
+.ball.pop:nth-child(5) { animation-delay: 280ms; }
+.ball.pop:nth-child(6) { animation-delay: 350ms; }
 @keyframes pop { from { transform: scale(0) rotate(-180deg); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .draw-list { display: flex; flex-direction: column; }
@@ -642,3 +647,19 @@ a { color: var(--link); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Odstępy zamiast style="…" w HTML – CSP (style-src 'self') nie pozwala na style wpisane w stronę (v2.9.31).
+   Na końcu pliku i z !important, bo zastępują styl elementu, który wygrywał z każdą regułą. */
+.mt10 { margin-top: 10px !important; }
+.mt12 { margin-top: 12px !important; }
+.mt18 { margin-top: 18px !important; }
+.mt20 { margin-top: 20px !important; }
+.mb14 { margin-bottom: 14px !important; }
+.m0 { margin: 0 !important; }
+.center { text-align: center !important; }
+
+/* Zasady prywatności (privacy.html) */
+body.doc-page { padding-bottom: 32px; }
+.doc { max-width: 760px; margin: 0 auto; padding: 20px 16px; line-height: 1.6; }
+.doc h1 { font-size: 1.5rem; } .doc h2 { margin-top: 1.6em; }
+.doc li { margin: .3em 0; }

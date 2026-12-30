@@ -7,6 +7,12 @@
   'use strict';
 
   const LIST = [
+    { v: '2.9.31', date: '2026-12-30', items: [
+      'Bezpieczniejsze grupy: dłuższe kody w nowych grupach i limit nieudanych prób. Obecne kody działają dalej.',
+      'Lepiej zabezpieczona strona aplikacji.',
+      'Animacja nowych wyników pokazuje się raz na losowanie.',
+      'Zaktualizowana polityka prywatności.',
+    ] },
     { v: '2.9.30', date: '2026-12-30', items: [
       'Zakłady zapisane bez internetu trafiają zawsze na właściwe konto, także na wspólnym urządzeniu.',
       'Zaktualizowana polityka prywatności.',

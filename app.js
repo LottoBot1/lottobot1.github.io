@@ -36,10 +36,8 @@
 
   const ball = (n, cls = '') => `<span class="ball d${Math.min(4, Math.floor(n / 10))} ${cls}">${n}</span>`;
   const balls = (nums, size = '', hitSet = null, anim = false) =>
-    `<div class="balls ${size}">${nums.map((n, i) => {
-      const c = [hitSet ? (hitSet.has(n) ? 'hit' : 'dim') : '', anim ? 'pop' : ''].join(' ');
-      return anim ? ball(n, c).replace('class="ball', `style="animation-delay:${i * 70}ms" class="ball`) : ball(n, c);
-    }).join('')}</div>`;
+    `<div class="balls ${size}">${nums.map(n =>
+      ball(n, [hitSet ? (hitSet.has(n) ? 'hit' : 'dim') : '', anim ? 'pop' : ''].join(' '))).join('')}</div>`;
 
   function parseNums(str) {
     const nums = (String(str).match(/\d+/g) || []).map(Number);
@@ -401,8 +399,8 @@
   const TST = window.TyperStart;
   const net = { failed: false };        // ostatnie zapytanie prosto do serwera (pomiar zegara) nie doszło
   const isOnline = () => navigator.onLine !== false && !net.failed;
-  // animNo = numer losowania, którego kule już „wpadły”. Tylko w pamięci strony: nowy klucz w localStorage
-  // wymagałby dopisania w privacy.html pkt 4, więc po ponownym otwarciu aplikacji animacja pokazuje się znowu.
+  // animNo = numer losowania, którego kule już „wpadły” – także po ponownym otwarciu aplikacji (localStorage
+  // 'typer.seenDraw': sam numer, privacy.html pkt 4). Gdy pamięć urządzenia jest niedostępna – raz na uruchomienie.
   const hero = { html: null, shown: '', latest: null, animNo: null, timer: null };
   const DAY_SHORT = ['niedz.', 'pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.'];
   const dayShort = iso => DAY_SHORT[TT.weekday(iso)];
@@ -424,6 +422,8 @@
     if (!no || hero.animNo === no || document.hidden || !document.documentElement.classList.contains('adult-ok')
       || !$('#newsModal').hidden || !$('#confirmModal').hidden) return;
     hero.animNo = no;
+    if (!TST.animDue(no, store.get(TST.SEEN_DRAW_KEY, null))) return;
+    store.set(TST.SEEN_DRAW_KEY, no);
     $('#hero').classList.add('fresh');
     clearTimeout(hero.timer); hero.timer = setTimeout(stopHeroAnim, 8000);   // 3 przebiegi połysku × 2,4 s
   }
@@ -753,22 +753,27 @@
     const vals = state.heatMode === 'freq' ? st.freq : state.heatMode === 'gap' ? st.gap : st.trend;
     const vs = vals.slice(1), mn = Math.min(...vs), mx = Math.max(...vs) || 1;
     $('#heat').innerHTML = RANGE49.map(n => {
-      const t = (vals[n] - mn) / ((mx - mn) || 1);
-      const hue = state.heatMode === 'gap' ? 200 - t * 30 : 250 - t * 230;   // fiolet→pomarańcz / niebieski
       // UX-03: jasność i krycie z motywu (app.css .cell.heat-c) – napis czytelny (≥ 4,5:1) w obu motywach
       const lbl = state.heatMode === 'freq' ? vals[n] : state.heatMode === 'gap' ? vals[n] : Math.round(vals[n] * 100);
-      return `<button class="cell heat-c" data-n="${n}" style="--h:${hue.toFixed(1)};--t:${t.toFixed(3)}">${n}<small>${lbl}</small></button>`;
+      return `<button class="cell heat-c" data-n="${n}">${n}<small>${lbl}</small></button>`;
     }).join('');
+    // CSP (style-src 'self') blokuje style="…" w tekście HTML – wartości liczone ustawiamy przez el.style
+    $$('#heat .cell').forEach(el => {
+      const t = (vals[+el.dataset.n] - mn) / ((mx - mn) || 1);
+      const hue = state.heatMode === 'gap' ? 200 - t * 30 : 250 - t * 230;   // fiolet→pomarańcz / niebieski
+      el.style.setProperty('--h', hue.toFixed(1)); el.style.setProperty('--t', t.toFixed(3));
+    });
 
     $('#hotBalls').innerHTML = balls(st.hot.slice(0, 10), 'sm').replace(/^<div class="balls sm">|<\/div>$/g, '');
     $('#coldBalls').innerHTML = balls(st.cold.slice(0, 10), 'sm').replace(/^<div class="balls sm">|<\/div>$/g, '');
     $('#gapBalls').innerHTML = balls(st.overdue.slice(0, 10), 'sm').replace(/^<div class="balls sm">|<\/div>$/g, '');
 
-    const bar = (label, v, tot) => `<div class="bar"><span>${label}</span><div class="bar-track"><div class="bar-fill" style="width:${tot ? (v / Math.max(...(tot.arr))) * 100 : 0}%"></div></div><span>${tot.n ? Math.round(v / tot.n * 100) : 0}%</span></div>`;
+    const bar = (label, v, tot) => `<div class="bar"><span>${label}</span><div class="bar-track"><div class="bar-fill" data-w="${tot ? (v / Math.max(...(tot.arr))) * 100 : 0}"></div></div><span>${tot.n ? Math.round(v / tot.n * 100) : 0}%</span></div>`;
     const evT = { arr: st.even, n: st.n };
     $('#evenBars').innerHTML = st.even.map((v, i) => bar(`${i} parz.`, v, evT)).join('');
     const suT = { arr: st.sumCnt, n: st.n };
     $('#sumBars').innerHTML = st.sumBins.map(([a, b], i) => bar(i === 0 ? `< 100` : i === st.sumBins.length - 1 ? `≥ 200` : `${a}–${b}`, st.sumCnt[i], suT)).join('');
+    $$('#evenBars .bar-fill, #sumBars .bar-fill').forEach(el => { el.style.width = `${el.dataset.w}%`; });   // CSP: jak wyżej
     $('#pairs').innerHTML = !hasFeature('pairs')
       ? '<button class="btn" data-goto="premium">Funkcja dodatkowa – szczegóły</button>'
       : st.topPairs.map(([a, b, c]) => `<div class="pair">${balls([a, b], 'xs')}<span class="muted">${c}×</span></div>`).join('');
@@ -812,7 +817,7 @@
         <div class="row-gap"><button class="btn" id="guestExport">⬇️ Pobierz kopię</button></div>
       </div>
       ${g.filter(TZK.isValidStored).sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, SHOW).map(b => betCard(b, true)).join('')}
-      ${n > SHOW ? `<p class="hint" style="text-align:center">Pokazano ${SHOW} z ${n}. Wszystkie są w kopii.</p>` : ''}`;
+      ${n > SHOW ? `<p class="hint center">Pokazano ${SHOW} z ${n}. Wszystkie są w kopii.</p>` : ''}`;
   }
 
   /** „Konto: adres” pod „Moje zakłady” – tylko z aktywną sesją; adres jest tylko na ekranie, nigdzie go nie zapisujemy. */
@@ -848,7 +853,7 @@
     }
     const SHOW = 60;
     $('#betList').innerHTML = list.slice(0, SHOW).map(({ b, e }) => betCard(b, false, e)).join('') +
-      (list.length > SHOW ? `<p class="hint" style="text-align:center">Pokazano ${SHOW} z ${list.length}. Zawęź filtrem.</p>` : '');
+      (list.length > SHOW ? `<p class="hint center">Pokazano ${SHOW} z ${list.length}. Zawęź filtrem.</p>` : '');
   }
 
   /** Karta zakładu. readonly = zakład gościa (bez przycisków i pola wygranej). */
@@ -958,7 +963,7 @@
         <div class="hint">W całej historii (${ileN(all.length, 'losowanie', 'losowania', 'losowań')}): 3 traf. – ${cnt[3]}×, 4 – ${cnt[4]}×, 5 – ${cnt[5]}×, 6 – ${cnt[6]}×.
         ${best.d ? `Najlepiej: ${ileN(best.h, 'trafienie', 'trafienia', 'trafień')} (${fmtDate(best.d.date)}).` : ''}</div></div>`;
     };
-    $('#checkResult').innerHTML = `<div style="margin-top:10px">${balls(nums, 'sm')}</div>${block('lotto')}${block('lottoplus')}`;
+    $('#checkResult').innerHTML = `<div class="mt10">${balls(nums, 'sm')}</div>${block('lotto')}${block('lottoplus')}`;
   }
 
   // ------------------------------------------------------------------ import / eksport
@@ -1119,7 +1124,7 @@
         <h2>Konto</h2>
         <p class="hint">Jesteś zalogowany na tym urządzeniu, ale teraz nie możemy połączyć się z serwerem kont (np. brak internetu). Twoje zakłady są dostępne, a zmiany wyślemy, gdy połączenie wróci.</p>
         <p class="sync-line" id="syncLine">${syncLabel()}</p>
-        <div class="row-gap" style="margin-top:12px"><button class="btn" id="logoutBtn">Wyloguj</button></div>
+        <div class="row-gap mt12"><button class="btn" id="logoutBtn">Wyloguj</button></div>
         <p id="acctMsg" class="acct-msg"></p>`;
       return;
     }
@@ -1161,7 +1166,7 @@
         <p class="hint">Twoje zakłady (${state.bets.length}) są zapisane na koncie i widoczne na każdym urządzeniu, na którym się zalogujesz.</p>
         <button class="btn" id="syncNow">🔄 Synchronizuj teraz</button>
 
-        <h3 style="margin-top:20px">Pseudonim</h3>
+        <h3 class="mt20">Pseudonim</h3>
         <p class="hint">Widoczny w Twoich grupach. Nie podawaj imienia i nazwiska.</p>
         <form id="nickForm" class="row-gap">
           <input class="input" name="nick" maxlength="20" placeholder="np. SzczęśliwaSiódemka" value="${esc(nick)}">
@@ -1169,7 +1174,7 @@
         </form>
         <p id="acctMsg" class="acct-msg"></p>
 
-        <div class="row-gap" style="margin-top:18px">
+        <div class="row-gap mt18">
           <button class="btn" id="logoutBtn">Wyloguj</button>
           <button class="btn" id="changePwBtn">Zmień hasło</button>
         </div>
@@ -1191,7 +1196,7 @@
       ? '<p class="hint">📱 Na iPhonie link z e-maila otworzy się w Safari. Po potwierdzeniu wróć do tej aplikacji i zaloguj się tutaj' + (pend || join ? ' – wtedy zapisze się czekający zestaw i dołączysz do grupy.' : '.') + '</p>' : '';
     el.innerHTML = `
       ${waiting.map(t => `<div class="alert ok">${t}</div>`).join('')}
-      <div class="seg" id="acctTabs" style="margin-bottom:14px">
+      <div class="seg mb14" id="acctTabs">
         <button class="seg-btn ${!reg && !reset ? 'active' : ''}" data-mode="login">Logowanie</button>
         <button class="seg-btn ${reg ? 'active' : ''}" data-mode="register">Nowe konto</button>
       </div>
@@ -1478,7 +1483,7 @@
       <div class="group-item">
         <div><b>${esc(g.name)}</b> ${g.is_owner ? '<span class="pill">Twoja</span>' : ''}
           <div class="muted">${ileN(g.members, 'osoba', 'osoby', 'osób')} · kod <span class="code">${esc(g.invite_code)}</span></div></div>
-        <div class="row-gap" style="margin:0">
+        <div class="row-gap m0">
           <button class="btn sm" data-ginvite="${g.id}">📤 Zaproś</button>
           ${g.is_owner ? `<button class="btn sm" data-gdel="${g.id}">🗑</button>` : `<button class="btn sm" data-gleave="${g.id}">Opuść</button>`}
         </div>
@@ -1532,6 +1537,7 @@
       if (!r) { if (r === false) setGroupMsg(TGR.MSG_RULES_NEEDED); return false; }
       const gid = await Cloud.joinGroup(code);
       await loadGroups(); rk.group = gid; rk.scope = 'group';
+      setGroupMsg('');                  // np. po wcześniejszym złym kodzie
       toast('Dołączono do grupy ✓');
       if (state.view === 'rank') renderRank(); else setView('rank');
     } catch (e) { toast(e.message); setGroupMsg(e.message); }

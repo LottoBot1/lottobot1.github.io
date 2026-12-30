@@ -90,10 +90,22 @@ test('app.css: „Ogranicz ruch” wyłącza animacje; bez czcionek i obrazków 
   assert.doesNotMatch(css, /@import|@font-face|url\(/);
 });
 
-test('app.js: nie zapisuje w localStorage, że animacja już była (privacy.html pkt 4 wymienia wszystkie klucze)', () => {
+test('animacja wyników raz na losowanie: numer losowania zapamiętany na urządzeniu (typer.seenDraw)', () => {
+  assert.equal(S.SEEN_DRAW_KEY, 'typer.seenDraw');
+  assert.equal(S.animDue(7450, null), true);      // pierwszy raz albo brak dostępu do pamięci
+  assert.equal(S.animDue(7450, 7450), false);     // ponowne otwarcie aplikacji
+  assert.equal(S.animDue(7451, 7450), true);      // nowe losowanie
+  assert.equal(S.animDue(7450, 'zepsute'), true);
+  assert.equal(S.animDue(undefined, null), false);
+});
+
+test('typer.seenDraw: tylko numer (Odp. na P26), jedyny zapis Startu, opisany w privacy.html, poza cloud.js', () => {
   const app = read('app.js');
   const home = app.slice(app.indexOf('const TST ='), app.indexOf('render: GENERATOR'));
-  assert.doesNotMatch(home, /store\.set|localStorage\.|sessionStorage/);
+  assert.deepEqual(home.match(/store\.set\([^;]*;/g), ['store.set(TST.SEEN_DRAW_KEY, no);']);
+  assert.doesNotMatch(home, /localStorage\.|sessionStorage/);
+  assert.doesNotMatch(read('cloud.js'), /seenDraw/);
+  assert.match(read('privacy.html'), /typer\.seenVersion[^\n]*\n\s*<li><b>Klucz <code>typer\.seenDraw<\/code>:<\/b> przechowuje numer ostatniego losowania/);
 });
 
 test('laptop (v2.9.29): klasa .split w index.html, app.js i app.css; układ tylko od 900 px', () => {

@@ -215,7 +215,13 @@ window.Cloud = (() => {
   const myStats = period => rpc('my_stats', { p_period: period }).then(r => (Array.isArray(r) ? r[0] : r) || {});
   const myGroups = () => rpc('my_groups', {});
   const createGroup = name => rpc('create_group', { p_name: name });
-  const joinGroup = code => rpc('join_group', { p_code: code });
+  // Zły kod i limit prób (v2.9.31): baza odpowiada błędem 400 z komunikatem, ale bez wyjątku, żeby zapisał się licznik prób
+  // (supabase/kody_grup_v2_9_31.sql). Sukces to zawsze id grupy – cokolwiek innego nie może wyglądać jak dołączenie.
+  const joinGroup = async code => {
+    const r = await rpc('join_group', { p_code: code });
+    if (typeof r !== 'string') throw new Error(plError(r));
+    return r;
+  };
   async function leaveGroup(groupId) {
     const { error } = await sb.from('group_members').delete().eq('group_id', groupId).eq('user_id', user.id);
     if (error) throw new Error(plError(error));

@@ -14,6 +14,7 @@
   const O = root.TyperOdmiana || (inNode ? require('./odmiana.js') : null);
 
   const FRESH_MS = 24 * 3600000;      // jak długo po losowaniu Start pokazuje „Wyniki losowania”
+  const SEEN_DRAW_KEY = 'typer.seenDraw';   // sam numer losowania (bez daty i konta); nie jest nigdzie wysyłany
   const pad = n => String(n).padStart(2, '0');
 
   /** latest = ostatnie losowanie Lotto z danych ({date, manual}) albo null. Wynik wpisany ręcznie to nie „NOWE”. */
@@ -25,6 +26,9 @@
     }
     return 'before';
   }
+
+  /** Czy pokazać animację nowych wyników: raz na losowanie na tym urządzeniu (seen = zapamiętany numer albo null). */
+  const animDue = (no, seen) => Number.isInteger(no) && no !== seen;
 
   /** Składniki licznika; po terminie same zera. */
   function countdown(target, now) {
@@ -56,7 +60,7 @@
     return `Brak internetu. Pokazuję ostatnie zapisane wyniki (pobrane ${pad(p.d)}.${pad(p.m)}, ${pad(p.h)}:${pad(p.mi)} czasu polskiego). Odświeżę automatycznie po połączeniu.`;
   }
 
-  const api = { FRESH_MS, cardState, countdown, chipText, tiles, offlineText };
+  const api = { FRESH_MS, SEEN_DRAW_KEY, cardState, animDue, countdown, chipText, tiles, offlineText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TyperStart = api;
 })(typeof window !== 'undefined' ? window : globalThis);

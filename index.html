@@ -2,6 +2,8 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
+  <!-- CSP (v2.9.31): bez skryptów i stylów wpisanych w stronę; nowy adres z sieci = zmiana tutaj + zgoda właściciela (CLAUDE.md, „CSP”) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js; worker-src 'self'; connect-src 'self' https://ydntwczvpzydwqqwhmof.supabase.co wss://ydntwczvpzydwqqwhmof.supabase.co; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Typer49</title>
   <meta name="description" content="Typer49 – wyniki gier 6/49, statystyki, generator zestawów i automatyczne sprawdzanie Twoich kuponów.">
@@ -16,7 +18,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
   <!-- Ekran 18+: jeśli na tym urządzeniu już potwierdzono, nie pokazuj go nawet na chwilę (decyzję i tak podejmuje app.js) -->
-  <script>try { var a = JSON.parse(localStorage.getItem('typer.adult')); if (a && a.v === 1) document.documentElement.classList.add('adult-ok'); } catch (e) {}</script>
+  <script src="wiek.js"></script>
 </head>
 <body class="app on-home">
   <div class="home-bg" aria-hidden="true"><i></i><i></i></div>
@@ -222,7 +224,7 @@
         <div class="card">
           <div class="card-head"><h2>Wyniki grupy</h2><span class="pill">👥 beta</span></div>
           <select class="input" id="rankGroup" aria-label="Grupa" hidden></select>
-          <div class="chips" id="rankPeriod" style="margin-top:10px">
+          <div class="chips mt10" id="rankPeriod">
             <button class="chip" data-p="week">7 dni</button>
             <button class="chip active" data-p="month">30 dni</button>
             <button class="chip" data-p="all">Zawsze</button>
@@ -367,7 +369,7 @@
     </div>
   </div>
   <script src="config.js"></script>
-  <!-- SRI (audyt A2): hash dokładnie tego pliku; przy zmianie wersji biblioteki policzyć na nowo i zmienić też CDN w sw.js -->
+  <!-- SRI (audyt A2): hash dokładnie tego pliku; przy zmianie wersji biblioteki policzyć na nowo i zmienić też CDN w sw.js oraz adres w CSP (na górze tego pliku) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
   <script src="cloud.js"></script>
   <script src="time.js"></script>

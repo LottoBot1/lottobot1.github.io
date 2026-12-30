@@ -2,18 +2,13 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Zasady prywatności – Typer49</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
-  <style>
-    body { padding-bottom: 32px; }
-    .doc { max-width: 760px; margin: 0 auto; padding: 20px 16px; line-height: 1.6; }
-    .doc h1 { font-size: 1.5rem; } .doc h2 { margin-top: 1.6em; }
-    .doc li { margin: .3em 0; }
-  </style>
 </head>
-<body>
+<body class="doc-page">
   <div class="doc card">
     <p><a href="./">← Wróć do aplikacji</a></p>
     <h1>Zasady prywatności Typer49</h1>
@@ -69,6 +64,7 @@
           <li><b>tryb podglądu</b> (typer.viewAs) – zapisywany tylko po otwarciu specjalnego adresu podglądu, którego używa administrator do sprawdzania wyglądu aplikacji; nie zawiera danych o Tobie.</li>
           <li><b>kopia offline aplikacji</b> w pamięci podręcznej (service worker) – pliki aplikacji i wyniki losowań, żeby aplikacja działała bez internetu.</li>
           <li>Aplikacja zapisuje w pamięci Twojej przeglądarki (localStorage) klucz typer.seenVersion z numerem ostatnio obejrzanej wersji aplikacji, aby nie wyświetlać ponownie okienka „Co nowego”; nie zawiera on danych osobowych i nie jest wysyłany na żaden serwer.</li>
+          <li><b>Klucz <code>typer.seenDraw</code>:</b> przechowuje numer ostatniego losowania, przy którym animacja nowych wyników została już pokazana, żeby nie powtarzać jej przy każdym uruchomieniu aplikacji. Nie zawiera danych osobowych i nie jest wysyłany na żaden serwer.</li>
         </ul>
       </li>
     </ul>
